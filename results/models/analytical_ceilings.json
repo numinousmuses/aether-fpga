@@ -1,0 +1,32 @@
+{
+  "evidence_level": 1,
+  "device": "xcv80-lsva4737-2MHP-e-S",
+  "cpu_dual_issue_400mhz": {
+    "eff_ipc": 1.4683,
+    "coremark_per_mhz_est": 4.62514,
+    "coremark_total_est": 1850.06,
+    "coremark_per_klut": 112.125
+  },
+  "smartnic_200g": {
+    "raw_gbps": 200,
+    "min_frame_mpps": 297.619,
+    "internal_latency_ns": 17.92
+  },
+  "scheduler_6lane_400mhz": {
+    "dispatch_lat_ns": 5,
+    "null_roundtrip_ns": 20,
+    "peak_mdec_per_s": 2400,
+    "speedup_vs_2us_host": 100
+  },
+  "storage_4ssd_5pct_filter": {
+    "raw_scan_gbs": 28,
+    "filtered_egress_gbs": 1.4,
+    "traffic_reduction_x": 20,
+    "app_speedup_x": 11.6667
+  },
+  "mmu_4lane_400mhz": {
+    "avg_trans_cycles": 1.144,
+    "avg_trans_ns": 2.86,
+    "peak_mtrans_per_s": 1600
+  }
+}
