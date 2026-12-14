@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "instructions_committed": 22,
+  "cycles": 170,
+  "dual_issue_cycles": 3,
+  "xaether_submit_cycles": 1,
+  "xaether_result_verified": 37,
+  "evidence_level": 3
+}

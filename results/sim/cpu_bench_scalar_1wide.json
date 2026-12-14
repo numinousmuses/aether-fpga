@@ -1,0 +1,10 @@
+{
+  "status": "PASS",
+  "config": "scalar_1wide",
+  "instructions_committed": 327,
+  "cycles": 327,
+  "ipc": 1.0,
+  "dual_issue_cycles": 0,
+  "coremark_per_mhz_proj": 3.15,
+  "evidence_level": 3
+}

@@ -1,0 +1,10 @@
+{
+  "status": "PASS",
+  "config": "dual_issue",
+  "instructions_committed": 327,
+  "cycles": 196,
+  "ipc": 1.668,
+  "dual_issue_cycles": 131,
+  "coremark_per_mhz_proj": 5.26,
+  "evidence_level": 3
+}
