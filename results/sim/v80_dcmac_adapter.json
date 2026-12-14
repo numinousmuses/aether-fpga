@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "async_clocks_mhz": [
+    390.625,
+    400.0
+  ],
+  "rx_frames_crossed_cleanly": 8,
+  "phy_err_frames_dropped": 2,
+  "tx_64b_pad_enforced": true,
+  "evidence_level": 3
+}

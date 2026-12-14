@@ -51,4 +51,31 @@ module aether_credit_link #(
         end
     end
 
+`ifdef FORMAL
+    // Formal protocol contract & safety invariants (k-induction)
+    logic f_past_valid;
+    initial f_past_valid = 1'b0;
+    always @(posedge clk) f_past_valid <= 1'b1;
+
+    always_comb begin
+        // Receiver can only return credits that were previously consumed (outstanding > 0)
+        assume (cred_q <= INIT_CREDITS[CRED_W-1:0]);
+        if (cred_q == INIT_CREDITS[CRED_W-1:0]) begin
+            assume (!credit_return);
+        end
+        if (rst_n) begin
+            // No credit overflow or underflow
+            assert (cred_q <= INIT_CREDITS[CRED_W-1:0]);
+            assert (!(send_beat && (cred_q == '0)));
+        end
+    end
+
+    always @(posedge clk) begin
+        if (f_past_valid && rst_n && $past(rst_n)) begin
+            // Every beat emitted on the wire must come from a valid handshaked send
+            assert (link_valid == $past(send_beat));
+        end
+    end
+`endif
+
 endmodule

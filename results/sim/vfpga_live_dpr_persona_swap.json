@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "inflight_drain_cycles": 2,
+  "iotinval_pd_emitted_for_old_tenant": true,
+  "tenant_secret_zeroized": true,
+  "forged_bitstream_quarantined": true,
+  "live_persona_swapped_0_to_1": true,
+  "evidence_level": 3
+}

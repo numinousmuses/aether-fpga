@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 16
+
+[engines]
+smtbmc z3
+
+[script]
+plugin -i slang
+read_slang -DFORMAL --top aether_pr_decoupler -G ZEROIZE_CYCLES=4 aether_pkg.sv aether_pr_decoupler.sv
+prep -top aether_pr_decoupler
+
+[files]
+../../rtl/common/aether_pkg.sv
+../../rtl/hypervisor/aether_pr_decoupler.sv

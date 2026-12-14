@@ -54,7 +54,7 @@ models:
 
 lint:
 	@echo "[lint] Running Slang static elaboration & lint..."
-	$(SLANG) --lint-only -I rtl/common $(shell find rtl -name '*.sv' | sort)
+	$(SLANG) --lint-only -I rtl/common $(shell find rtl accelerators boards/v80 -name '*.sv' | sort)
 	@echo "[lint] Slang passed with 0 errors."
 
 test:

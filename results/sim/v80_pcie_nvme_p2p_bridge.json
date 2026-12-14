@@ -1,0 +1,7 @@
+{
+  "status": "PASS",
+  "sqe_beats_verified": 8,
+  "bar0_doorbell_verified": true,
+  "random_backpressure_passed": true,
+  "evidence_level": 3
+}

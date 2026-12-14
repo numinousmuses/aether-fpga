@@ -1,0 +1,13 @@
+[options]
+mode prove
+depth 16
+
+[engines]
+smtbmc z3
+
+[script]
+read -formal -sv aether_credit_link.sv
+prep -top aether_credit_link
+
+[files]
+../../rtl/common/aether_credit_link.sv

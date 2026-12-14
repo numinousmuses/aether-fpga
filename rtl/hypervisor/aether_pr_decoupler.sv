@@ -72,7 +72,9 @@ module aether_pr_decoupler
 
     assign state_o        = state_q;
     assign active_pd_id_o = pd_id_q;
-    assign slot_rst_n_o   = rst_n && (state_q == SLOT_ACTIVE);
+    // Keep slot out of reset during SLOT_ISOLATE & SLOT_DRAIN so in-flight ops finish cleanly;
+    // hold slot in reset during IDLE, ZEROIZE, RECONFIG, VERIFY, and FAULT quarantine!
+    assign slot_rst_n_o   = rst_n && (state_q == SLOT_ACTIVE || state_q == SLOT_ISOLATE || state_q == SLOT_DRAIN);
     assign slot_zeroize_o = (state_q == SLOT_ZEROIZE);
 
     // Hardware Boundary Clamp & Unforgeable pd_id Stamping!
@@ -165,8 +167,21 @@ module aether_pr_decoupler
 
 `ifdef FORMAL
     always_comb begin
-        if (rst_n && state_q != SLOT_ACTIVE) begin
-            assert (shell_req_valid_o == 1'b0);
+        if (rst_n) begin
+            // 1. Unforgeable hardware-stamped pd_id (tenant cannot spoof pd_id)
+            assert (shell_req_o.pd_id == active_pd_id_o);
+            // 2. Complete boundary clamp whenever slot is not SLOT_ACTIVE
+            if (state_q != SLOT_ACTIVE) begin
+                assert (shell_req_valid_o == 1'b0);
+                assert (slot_req_ready_o == 1'b0);
+            end
+            // 3. Slot held strictly in reset during IDLE/ZEROIZE/RECONFIG/VERIFY/FAULT
+            if (state_q == SLOT_IDLE || state_q == SLOT_ZEROIZE ||
+                state_q == SLOT_RECONFIG || state_q == SLOT_VERIFY || state_q == SLOT_FAULT) begin
+                assert (slot_rst_n_o == 1'b0);
+            end
+            // 4. Zeroize strictly matches SLOT_ZEROIZE
+            assert (slot_zeroize_o == (state_q == SLOT_ZEROIZE));
         end
     end
 `endif
