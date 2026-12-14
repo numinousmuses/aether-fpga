@@ -4,13 +4,15 @@
   "target_reference_board": "AMD Alveo V80 (xcv80-lsva4737-2MHP-e-S: 2,574,000 LUTs, 5,148,000 FFs, 3,741 BRAM36, 10,848 DSP)",
   "subsystems": {
     "subsystem_a_cpu_dual_issue": {
-      "top": "aether_cpu_top (DUAL_ISSUE=1)",
-      "luts": 14571,
-      "ffs": 10587,
+      "top": "aether_cpu_top (DUAL_ISSUE=1, LUTRAM RF + LUTRAM BPU)",
+      "luts": 10804,
+      "ffs": 4443,
       "carry8": 525,
-      "lutram": 40,
+      "lutram": 130,
       "dsp48e2": 16,
-      "v80_lut_pct": 0.566
+      "v80_lut_pct": 0.420,
+      "pre_bpu_opt_luts": 14571,
+      "pre_bpu_opt_ffs": 10587
     },
     "subsystem_a_cpu_scalar_1wide": {
       "top": "aether_cpu_top (DUAL_ISSUE=0)",
@@ -111,13 +113,13 @@
     }
   },
   "total_platform_shell": {
-    "luts": 39671,
-    "ffs": 27078,
-    "lutram": 286,
+    "luts": 35904,
+    "ffs": 20934,
+    "lutram": 376,
     "dsp48e2": 20,
-    "v80_lut_pct": 1.541,
-    "v80_ff_pct": 0.526,
-    "raw_unallocated_v80_lut_pct": 98.459,
+    "v80_lut_pct": 1.395,
+    "v80_ff_pct": 0.407,
+    "raw_unallocated_v80_lut_pct": 98.605,
     "realistic_usable_tenant_headroom_note": "Raw LUT subtraction (98.46%) does NOT equal usable tenant fabric. After accounting for Versal static I/O shell (HBM2e NoC, 2x200G DCMAC, CPM5 PCIe Gen5), SLR/DFX pblock boundaries, and <=75-80% routable LUT density, realistic net tenant fabric headroom is ~70-80% of the Alveo V80."
   }
 }

@@ -77,17 +77,35 @@ module aether_dep_matrix
         for (int i = 0; i < N_TASKS; i++) desc_ram[i] = '0;
     end
 
-    // Free-slot priority encoder
-    logic     has_free;
-    task_id_t free_id;
+    // -------------------------------------------------------------------------
+    // Hardware-Native O(1)-Carry Lowest-Free-Slot Isolation + Balanced OR-Tree
+    //
+    // Teaching Note (P&R Timing Closure — EXP-009):
+    // A naive `for (i=0; i<N; i++) if (!has_free && state==FREE)` loop synthesizes
+    // into an O(N) serial LUT daisy chain (26 LUT4 levels, 43.3 MHz on ECP5).
+    // Replacing it with two's-complement lowest-set-bit isolation (`v & (~v + 1)`)
+    // maps directly onto fast hardened FPGA carry chains, and binary-encoding the
+    // resulting one-hot vector via parallel OR-reduction takes only 2 LUT levels!
+    // -------------------------------------------------------------------------
+    logic [N_TASKS-1:0] free_vec;
     always_comb begin
-        has_free = 1'b0;
-        free_id  = '0;
         for (int i = 0; i < N_TASKS; i++) begin
-            if (!has_free && (state_q[i] == TS_FREE)) begin
-                has_free = 1'b1;
-                free_id  = i[TASK_ID_W-1:0];
+            free_vec[i] = (state_q[i] == TS_FREE);
+        end
+    end
+
+    wire                 has_free = |free_vec;
+    wire [N_TASKS-1:0]   free_oh  = free_vec & (~free_vec + {{(N_TASKS-1){1'b0}}, 1'b1});
+    task_id_t            free_id;
+    always_comb begin
+        free_id = '0;
+        for (int b = 0; b < TASK_ID_W; b++) begin
+            logic bit_or;
+            bit_or = 1'b0;
+            for (int i = 0; i < N_TASKS; i++) begin
+                if (((i >> b) & 1) != 0) bit_or |= free_oh[i];
             end
+            free_id[b] = bit_or;
         end
     end
 
@@ -145,7 +163,7 @@ module aether_dep_matrix
             if (sub_valid_i && sub_ready_o) done_bmp_q[free_id] <= 1'b0;
 
             for (int i = 0; i < N_TASKS; i++) begin
-                if (sub_valid_i && sub_ready_o && (free_id == i[TASK_ID_W-1:0])) begin
+                if (sub_valid_i && has_free && free_oh[i]) begin
                     logic [N_TASKS-1:0] rem_deps;
                     rem_deps       = sub_desc_i.dep_mask[N_TASKS-1:0] & ~eff_done_bmp;
                     rem_deps[i]    = 1'b0;
