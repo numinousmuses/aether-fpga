@@ -1,0 +1,105 @@
+{
+  "evidence_level": 4,
+  "toolchain": "Yosys 0.69+190 (read_slang + synth_xilinx -family xcup -noiopad)",
+  "target_reference_board": "AMD Alveo V80 (xcv80-lsva4737-2MHP-e-S: 2,574,000 LUTs, 5,148,000 FFs, 3,741 BRAM36, 10,848 DSP)",
+  "subsystems": {
+    "subsystem_a_cpu_dual_issue": {
+      "top": "aether_cpu_top (DUAL_ISSUE=1)",
+      "luts": 14571,
+      "ffs": 10587,
+      "carry8": 525,
+      "lutram": 40,
+      "dsp48e2": 16,
+      "v80_lut_pct": 0.566
+    },
+    "subsystem_a_cpu_scalar_1wide": {
+      "top": "aether_cpu_top (DUAL_ISSUE=0)",
+      "luts": 12974,
+      "ffs": 10523,
+      "carry8": 465,
+      "lutram": 20,
+      "dsp48e2": 16,
+      "v80_lut_pct": 0.504
+    },
+    "subsystem_b_smartnic": {
+      "top": "aether_nic_top",
+      "luts": 2760,
+      "ffs": 3354,
+      "carry8": 195,
+      "lutram": 0,
+      "dsp48e2": 0,
+      "v80_lut_pct": 0.107
+    },
+    "subsystem_c_scheduler": {
+      "top": "aether_sched_top (N_TASKS=32, 6 lanes)",
+      "luts": 45287,
+      "ffs": 9705,
+      "carry8": 482,
+      "lutram": 0,
+      "dsp48e2": 0,
+      "v80_lut_pct": 1.759
+    },
+    "subsystem_d_hypervisor": {
+      "top": "aether_hyp_top (4 slots, 16 tenants)",
+      "luts": 1672,
+      "ffs": 2119,
+      "carry8": 65,
+      "lutram": 0,
+      "dsp48e2": 0,
+      "v80_lut_pct": 0.065
+    },
+    "subsystem_e_storage": {
+      "top": "aether_store_top",
+      "luts": 6994,
+      "ffs": 10268,
+      "carry8": 191,
+      "lutram": 0,
+      "dsp48e2": 0,
+      "v80_lut_pct": 0.272
+    },
+    "subsystem_f_mmu": {
+      "top": "aether_mmu_top (4 lanes x 16 entries)",
+      "luts": 6687,
+      "ffs": 6154,
+      "carry8": 74,
+      "lutram": 0,
+      "dsp48e2": 0,
+      "v80_lut_pct": 0.260
+    }
+  },
+  "accelerators": {
+    "accel_vec_mac": {"luts": 242, "ffs": 189, "carry8": 36, "dsp48e2": 4},
+    "accel_crypto_hash": {"luts": 199, "ffs": 142, "carry8": 17, "dsp48e2": 0},
+    "accel_orderbook_exec": {"luts": 284, "ffs": 624, "carry8": 3, "dsp48e2": 0}
+  },
+  "common_and_hardcaml": {
+    "common_skid_64b": {"luts": 68, "ffs": 130, "comb_ltp": 8},
+    "common_qos_arbiter_4": {"luts": 55, "ffs": 18, "carry8": 2},
+    "hardcaml_tree_arb_8": {"luts": 13, "comb_ltp": 2},
+    "hardcaml_tree_arb_16": {"luts": 32, "comb_ltp": 4},
+    "hardcaml_tree_arb_32": {"luts": 67, "comb_ltp": 5}
+  },
+  "dse_scaling": {
+    "dep_matrix_8tasks": {"luts": 307, "ffs": 2176, "carry8": 5},
+    "dep_matrix_16tasks": {"luts": 868, "ffs": 4480, "carry8": 14},
+    "tlb_8entries": {"luts": 751, "ffs": 659, "carry8": 1},
+    "tlb_16entries": {"luts": 1605, "ffs": 1316, "carry8": 1}
+  },
+  "competitor_baseline_xcup": {
+    "corundum_rx_hash_standalone": {
+      "repo": "corundum/corundum@1ca0151b97af",
+      "luts": 1768,
+      "ffs": 226,
+      "comb_ltp": 21
+    }
+  },
+  "total_platform_shell": {
+    "luts": 78696,
+    "ffs": 43142,
+    "lutram": 40,
+    "dsp48e2": 20,
+    "v80_lut_pct": 3.057,
+    "v80_ff_pct": 0.838,
+    "v80_free_fabric_pct": 96.943
+  }
+}

@@ -6,12 +6,12 @@ All open-source competitor repositories are pinned to exact git commits in [base
 
 | Category | System | Repository | Pinned Commit SHA | Primary Focus & Architectural Comparison Point |
 |---|---|---|---|---|
-| **CPU** | Two Sigma FROST | `twosigma/frost` | `24581ed6e4a4` | FPGA-optimized RV32/RV64 in-order/high-Fmax core (~400–500 MHz Xilinx); target for IPC×Fmax & perf/LUT comparison |
+| **CPU** | Two Sigma FROST | `twosigma/frost` | `24581ed6e4a4` | Two-wide OoO RV64GCB+V (VLEN 256) in SystemVerilog, boots Debian 13, 5.57 CoreMark/MHz (Apache-2.0) |
 | **CPU** | Berkeley BOOM | `riscv-boom/riscv-boom` | `53cf7ac2fff6` | Classic ASIC-style Chisel OoO RV64; high IPC (~3–6 CoreMark/MHz) but very large LUT footprint & low FPGA Fmax (~50–100 MHz) |
 | **CPU** | OpenHW CVA6 | `openhwgroup/cva6` | `0087380f62ea` | 6-stage Linux-capable RV64GC SystemVerilog core (~100–150 MHz on US+); Linux MMU/priv baseline |
 | **CPU** | VexiiRiscv | `SpinalHDL/VexiiRiscv` | `2fd8f740439b` | Configurable SpinalHDL FPGA-friendly scalar/superscalar RV64; Pareto-frontier reference |
 | **CPU** | XiangShan | `OpenXiangShan/XiangShan` | `6053167b3e76` | High-IPC superscalar OoO RV64 (ASIC-first); demonstrates cost of wide OoO on FPGA |
-| **SmartNIC** | Corundum | `corundum/corundum` | `1ca0151b97af` | Leading open-source 100G FPGA NIC (Verilog, DMA + scheduler + PTP); baseline for Gbps, Mpps, LUTs |
+| **SmartNIC** | Corundum | `corundum/corundum` | `1ca0151b97af` | Leading open-source 100G FPGA NIC (Verilog, DMA + TDMA scheduler + PTP); standalone `rx_hash.v` measured at 1,768 LUTs (`xcup` L4) |
 | **SmartNIC** | AMD OpenNIC | `Xilinx/open-nic` | `90027ee3f447` | AMD reference 100G NIC platform + QDMA |
 | **SmartNIC** | AMD OpenNIC Shell | `Xilinx/open-nic-shell` | `940907fc99fc` | Static shell for user boxes on Alveo cards |
 | **SmartNIC** | ESnet SmartNIC | `esnet/esnet-smartnic-hw` | `c83a72779ae7` | P4-programmable open-source SmartNIC shell |
