@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 12
+
+[engines]
+smtbmc z3
+
+[script]
+plugin -i slang
+read_slang -DFORMAL --top aether_hyp_firewall -G N_TENANTS=4 aether_pkg.sv aether_hyp_firewall.sv
+prep -top aether_hyp_firewall
+
+[files]
+../../rtl/common/aether_pkg.sv
+../../rtl/hypervisor/aether_hyp_firewall.sv

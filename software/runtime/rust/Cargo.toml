@@ -1,0 +1,7 @@
+[package]
+name = "aether-hyp-ctl"
+version = "0.1.0"
+edition = "2021"
+description = "Memory-safe Rust Hypervisor Control Plane & Capability Manager for AETHER Autonomous FPGA Platform"
+
+[dependencies]
