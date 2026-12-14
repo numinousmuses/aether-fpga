@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "commits_verified_bit_exact": 64,
+  "dual_issue_cycles": 9,
+  "cycles": 413,
+  "extensions_verified": [
+    "RV64I",
+    "RV64M",
+    "RV64A",
+    "Zicsr",
+    "M-mode-Traps"
+  ],
+  "evidence_level": 3
+}

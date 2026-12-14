@@ -17,6 +17,8 @@ module aether_alu
     logic [63:0] raw_res;
     wire  [5:0]  shamt   = is_word_i ? {1'b0, b_i[4:0]} : b_i[5:0];
     wire  [31:0] a32     = a_i[31:0];
+    wire signed [31:0] sra32 = $signed(a32) >>> shamt[4:0];
+    wire signed [63:0] sra64 = $signed(a_i) >>> shamt;
 
     always_comb begin
         unique case (op_i)
@@ -27,8 +29,7 @@ module aether_alu
             ALU_SLTU:   raw_res = (a_i < b_i) ? 64'd1 : 64'd0;
             ALU_XOR:    raw_res = a_i ^ b_i;
             ALU_SRL:    raw_res = is_word_i ? {32'b0, (a32 >> shamt[4:0])} : (a_i >> shamt);
-            ALU_SRA:    raw_res = is_word_i ? {{32{a32[31]}}, ($signed(a32) >>> shamt[4:0])}
-                                            : ($signed(a_i) >>> shamt);
+            ALU_SRA:    raw_res = is_word_i ? {{32{sra32[31]}}, sra32} : sra64;
             ALU_OR:     raw_res = a_i | b_i;
             ALU_AND:    raw_res = a_i & b_i;
             ALU_PASS_B: raw_res = b_i;

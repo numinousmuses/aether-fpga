@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "instructions_committed_and_checked": 4885,
+  "dual_issue_cycles": 1382,
+  "cycles": 7027,
+  "measured_random_ipc": 0.695,
+  "mismatches": 0,
+  "evidence_level": 3
+}

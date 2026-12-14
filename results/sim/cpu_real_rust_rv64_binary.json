@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "compiler": "rustc riscv64imac-unknown-none-elf (-C target-feature=-c,-zca -C opt-level=2)",
+  "binary_insns": 19,
+  "commits_verified_bit_exact": 115,
+  "dual_issue_cycles": 38,
+  "cycles": 77,
+  "fib_12_a0_verified": 144,
+  "checksum_a1_verified": 850137,
+  "evidence_level": 3
+}
