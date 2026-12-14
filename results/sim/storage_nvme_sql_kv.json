@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "nvme_ctrl_overhead_cycles": 1,
+  "nvme_ctrl_overhead_ns_at_400mhz": 2.5,
+  "simulated_ssd_media_cycles": 41,
+  "sql_rows_scanned": 1024,
+  "sql_rows_matched": 57,
+  "sql_selectivity": 0.0557,
+  "sql_row_reduction_x": 17.96,
+  "inline_filter_bw_gbs_at_400mhz": 25.6,
+  "kv_isolation_verified": true,
+  "host_cpu_cycles": 0,
+  "evidence_level": 3
+}
