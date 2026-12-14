@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 12
+
+[engines]
+smtbmc z3
+
+[script]
+plugin -i slang
+read_slang -DFORMAL --top aether_tlb -G N_ENTRIES=4 aether_pkg.sv aether_tlb.sv
+prep -top aether_tlb
+
+[files]
+../../rtl/common/aether_pkg.sv
+../../rtl/memory/aether_tlb.sv

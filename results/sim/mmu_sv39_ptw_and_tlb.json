@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "tlb_hit_cycles": 1,
+  "tlb_hit_ns_at_400mhz": 2.5,
+  "parallel_lanes_verified": 4,
+  "peak_gtrans_per_s_at_400mhz": 1.6,
+  "ptw_4kb_3lvl_cycles": 8,
+  "ptw_2mb_2lvl_cycles": 6,
+  "hugepage_verified": true,
+  "ro_perm_fault_verified": true,
+  "cross_tenant_tlb_iso_verified": true,
+  "iotinval_zero_stale_verified": true,
+  "evidence_level": 3
+}
