@@ -1,0 +1,12 @@
+{
+  "status": "PASS",
+  "net2sched_cycles": 3,
+  "net2sched_latency_ns_at_390mhz": 7.68,
+  "burst_packets": 128,
+  "burst_cycles": 128,
+  "achieved_gbps_at_390mhz": 200.0,
+  "achieved_mpps_64b_internal": 390.62,
+  "drops_verified": 2,
+  "host_cpu_cycles": 0,
+  "evidence_level": 3
+}
