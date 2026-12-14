@@ -278,6 +278,7 @@ CPU_SOURCES = [
     "rtl/cpu/aether_muldiv.sv",
     "rtl/cpu/aether_lsu.sv",
     "rtl/cpu/aether_csr.sv",
+    "rtl/cpu/aether_rvc_decoder.sv",
     "rtl/cpu/aether_cpu_top.sv",
 ]
 

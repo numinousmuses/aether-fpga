@@ -72,10 +72,16 @@ AMOMIN_D  = lambda rd, rs1, rs2: enc_r(0x2F, rd, 3, rs1, rs2, 0x40)
 AMOMAX_D  = lambda rd, rs1, rs2: enc_r(0x2F, rd, 3, rs1, rs2, 0x50)
 
 
-async def run_differential(dut, imem: dict[int, int], stop_pc: int, max_cycles: int = 20000):
+async def run_differential(
+    dut,
+    imem: dict[int, int] | None,
+    stop_pc: int,
+    max_cycles: int = 20000,
+    imem_bytes: bytes | None = None,
+):
     """Run RTL and Rv64GoldenModel lockstep commit-by-commit, verifying EVERY commit."""
     cocotb.start_soon(Clock(dut.clk, 2.5, unit="ns").start())
-    golden = Rv64GoldenModel(imem)
+    golden = Rv64GoldenModel(imem=imem, imem_bytes=imem_bytes)
     dmem = {}
 
     dut.rst_n.value = 0
@@ -104,10 +110,18 @@ async def run_differential(dut, imem: dict[int, int], stop_pc: int, max_cycles: 
     while cycles < max_cycles:
         await Timer(1, unit="ps")
         pc_al = int(dut.if_req_pc_o.value) & ~7
-        w0 = imem.get(pc_al, NOP())
-        w1 = imem.get(pc_al + 4, NOP())
-        dut.if_resp_valid_i.value = 1
-        dut.if_resp_data_i.value = (w1 << 32) | w0
+        if imem_bytes is not None:
+            chunk = bytearray(8)
+            for bi in range(8):
+                if pc_al + bi < len(imem_bytes):
+                    chunk[bi] = imem_bytes[pc_al + bi]
+            dut.if_resp_valid_i.value = 1
+            dut.if_resp_data_i.value = int.from_bytes(chunk, "little")
+        else:
+            w0 = imem.get(pc_al, NOP())
+            w1 = imem.get(pc_al + 4, NOP())
+            dut.if_resp_valid_i.value = 1
+            dut.if_resp_data_i.value = (w1 << 32) | w0
 
         if pending_mem is not None:
             src_id, rdata = pending_mem
@@ -124,7 +138,7 @@ async def run_differential(dut, imem: dict[int, int], stop_pc: int, max_cycles: 
 
         # Handle trap-only cycles (ECALL/EBREAK jump to mtvec without setting commit0_valid_o)
         cur_pc = int(dut.pc_o.value)
-        if not c0 and imem.get(cur_pc, 0) in (0x00000073, 0x00100073) and cur_pc == golden.pc:
+        if not c0 and imem is not None and imem.get(cur_pc, 0) in (0x00000073, 0x00100073) and cur_pc == golden.pc:
             golden.step()
 
         if c0:
@@ -470,8 +484,222 @@ CPU_SOURCES = [
     "rtl/cpu/aether_muldiv.sv",
     "rtl/cpu/aether_lsu.sv",
     "rtl/cpu/aether_csr.sv",
+    "rtl/cpu/aether_rvc_decoder.sv",
     "rtl/cpu/aether_cpu_top.sv",
 ]
+
+
+@cocotb.test()
+async def cocotb_test_rv64imac_compressed_coremark_style_bench(dut):
+    """
+    Compile a real #![no_std] Rust CoreMark-inspired workload (CRC-16 + 4-state FSM +
+    4x4 Matrix MAC) with NATIVE 16-bit compressed RV64IMAC (`rustc --target
+    riscv64imac-unknown-none-elf -C opt-level=2`, C/Zca ENABLED!), measure exact RVC
+    code-size compression vs uncompressed RV64IMA, and verify EVERY commit bit-exact
+    on Aether-RV64's mixed-width dual-issue pipeline!
+    """
+    rust_bench = r"""
+#![no_std]
+#![no_main]
+use core::panic::PanicInfo;
+
+#[panic_handler]
+fn panic(_: &PanicInfo) -> ! { loop {} }
+
+#[no_mangle]
+#[link_section = ".text.entry"]
+pub extern "C" fn _start() -> ! {
+    // Seed iteration count & initial stack pointer via asm so LLVM emits real loops
+    let iters: u64;
+    unsafe {
+        core::arch::asm!(
+            "addi sp, zero, 0x700",
+            "addi {n}, zero, 4",
+            n = out(reg) iters,
+            options(nomem)
+        );
+    }
+
+    // Derive CRC-16 poly 0xA001 from runtime `iters` (4) so LLVM executes the
+    // real bit-by-bit CRC loop rather than synthesizing a .rodata lookup table.
+    let poly: u64 = (iters << 13) | (iters << 11) | 1;
+    let mut crc: u64 = 0xFFFF;
+    let mut state: u64 = 0;
+    let mut mat_acc: u64 = 0;
+    let mut it: u64 = 0;
+
+    while it < iters {
+        // 1. CoreMark Pillar 1: Bit-level CRC-16 (poly 0xA001)
+        let mut data: u64 = (it.wrapping_mul(37).wrapping_add(0x5A)) & 0xFFFF;
+        let mut bit: u64 = 0;
+        while bit < 8 {
+            let x = (crc ^ data) & 1;
+            crc >>= 1;
+            if x != 0 {
+                crc ^= poly;
+            }
+            data >>= 1;
+            bit += 1;
+        }
+
+        // 2. CoreMark Pillar 2: 4-state FSM transition engine
+        let mut s: u64 = 0;
+        while s < 12 {
+            let tok = (crc.wrapping_add(s).wrapping_add(it)) & 3;
+            if state == 0 {
+                state = if tok == 0 { 1 } else { 2 };
+            } else if state == 1 {
+                state = if tok < 2 { 3 } else { 0 };
+            } else if state == 2 {
+                state = if tok == 3 { 1 } else { 3 };
+            } else {
+                state = if tok == 0 { 0 } else { 2 };
+            }
+            mat_acc = mat_acc.wrapping_add(state.wrapping_mul(s.wrapping_add(1)));
+            s += 1;
+        }
+
+        // 3. CoreMark Pillar 3: 4x4 Integer Matrix Multiply-Accumulate
+        let mut r: u64 = 0;
+        while r < 4 {
+            let mut c: u64 = 0;
+            while c < 4 {
+                let mut k: u64 = 0;
+                let mut sum: u64 = 0;
+                while k < 4 {
+                    let a_val = (r.wrapping_mul(4).wrapping_add(k).wrapping_add(it)) & 15;
+                    let b_val = (k.wrapping_mul(4).wrapping_add(c).wrapping_add(1)) & 15;
+                    sum = sum.wrapping_add(a_val.wrapping_mul(b_val));
+                    k += 1;
+                }
+                mat_acc = mat_acc.wrapping_add(sum);
+                c += 1;
+            }
+            r += 1;
+        }
+        it += 1;
+    }
+
+    let final_hash = (crc << 32) ^ mat_acc ^ state;
+    unsafe {
+        core::arch::asm!(
+            ".option norvc",
+            "1: jal zero, 1b",
+            in("a0") final_hash,
+            in("a1") crc,
+            options(noreturn)
+        );
+    }
+}
+"""
+    import struct
+
+    def extract_text(obj_path: pathlib.Path) -> bytes:
+        raw = obj_path.read_bytes()
+        e_shoff = struct.unpack_from("<Q", raw, 40)[0]
+        e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHH", raw, 58)
+        shstr_off = struct.unpack_from("<Q", raw, e_shoff + e_shstrndx * e_shentsize + 24)[0]
+        for idx in range(e_shnum):
+            sh_base = e_shoff + idx * e_shentsize
+            sh_name_off = struct.unpack_from("<I", raw, sh_base)[0]
+            sh_offset, sh_size = struct.unpack_from("<QQ", raw, sh_base + 24)
+            end = raw.index(b"\x00", shstr_off + sh_name_off)
+            name = raw[shstr_off + sh_name_off:end].decode("ascii", errors="ignore")
+            if name == ".text.entry":
+                return raw[sh_offset:sh_offset + sh_size]
+        raise AssertionError(".text.entry not found")
+
+    with tempfile.TemporaryDirectory() as td:
+        src_p = pathlib.Path(td) / "bench.rs"
+        obj_rvc = pathlib.Path(td) / "bench_rvc.o"
+        obj_32 = pathlib.Path(td) / "bench_32.o"
+        src_p.write_text(rust_bench)
+        # 1. Compile NATIVE RV64IMAC (16-bit compressed instructions ENABLED!)
+        subprocess.run(
+            ["rustc", "--target", "riscv64imac-unknown-none-elf", "-C", "opt-level=2", "--emit=obj", "-o", str(obj_rvc), str(src_p)],
+            check=True,
+        )
+        # 2. Compile uncompressed RV64IMA strictly to measure exact RVC code-size savings
+        subprocess.run(
+            ["rustc", "--target", "riscv64imac-unknown-none-elf", "-C", "target-feature=-c,-zca", "-C", "opt-level=2", "--emit=obj", "-o", str(obj_32), str(src_p)],
+            check=True,
+        )
+        rvc_bytes = extract_text(obj_rvc)
+        uncomp_bytes = extract_text(obj_32)
+
+    # Count 16-bit RVC vs 32-bit instructions in the compiled binary & find halt `0x0000006f`
+    pos = 0
+    rvc_cnt = 0
+    rv32_cnt = 0
+    stop_pc = None
+    while pos + 2 <= len(rvc_bytes):
+        hw = int.from_bytes(rvc_bytes[pos:pos + 2], "little")
+        if (hw & 0x3) != 0x3:
+            rvc_cnt += 1
+            pos += 2
+        else:
+            w = int.from_bytes(rvc_bytes[pos:pos + 4], "little")
+            if w == 0x0000006F:
+                stop_pc = pos
+            rv32_cnt += 1
+            pos += 4
+    assert rvc_cnt >= 15, f"Expected real RVC compressed instructions, got only {rvc_cnt}"
+    assert stop_pc is not None, "Could not locate halt JAL x0,0 in compressed ELF!"
+
+    commits, duals, cycles, golden = await run_differential(
+        dut, imem=None, stop_pc=stop_pc, max_cycles=15000, imem_bytes=rvc_bytes
+    )
+
+    # Independent Python reference for CRC-16 + FSM + 4x4 Matrix MAC
+    crc, state, mat_acc = 0xFFFF, 0, 0
+    for it in range(4):
+        data = (it * 37 + 0x5A) & 0xFFFF
+        for _ in range(8):
+            x = (crc ^ data) & 1
+            crc >>= 1
+            if x:
+                crc ^= 0xA001
+            data >>= 1
+        for s in range(12):
+            tok = (crc + s + it) & 3
+            if state == 0:
+                state = 1 if tok == 0 else 2
+            elif state == 1:
+                state = 3 if tok < 2 else 0
+            elif state == 2:
+                state = 1 if tok == 3 else 3
+            else:
+                state = 0 if tok == 0 else 2
+            mat_acc = (mat_acc + state * (s + 1)) & MASK64
+        for r in range(4):
+            for c in range(4):
+                sm = 0
+                for k in range(4):
+                    sm += ((r * 4 + k + it) & 15) * ((k * 4 + c + 1) & 15)
+                mat_acc = (mat_acc + sm) & MASK64
+    exp_hash = ((crc << 32) ^ mat_acc ^ state) & MASK64
+    assert golden.regs[10] == exp_hash, f"RV64IMAC bench hash mismatch: {golden.regs[10]:#x} != {exp_hash:#x}"
+    assert golden.regs[11] == crc, f"RV64IMAC bench CRC mismatch: {golden.regs[11]:#x} != {crc:#x}"
+
+    code_size_reduction_pct = round(100.0 * (1.0 - len(rvc_bytes) / max(1, len(uncomp_bytes))), 2)
+    ipc = round(commits / max(1, cycles), 3)
+    save_sim_result("cpu_rv64imac_rvc_benchmark", {
+        "status": "PASS",
+        "compiler": "rustc riscv64imac-unknown-none-elf (-C opt-level=2, native C/Zca enabled)",
+        "workload": "CoreMark-style Rust kernel (CRC-16 + 4-state FSM + 4x4 Matrix MAC, 4 iters; NOT official EEMBC certified CoreMark)",
+        "binary_bytes_rv64imac": len(rvc_bytes),
+        "binary_bytes_rv64ima_uncompressed": len(uncomp_bytes),
+        "rvc_code_size_reduction_pct": code_size_reduction_pct,
+        "static_rvc_16b_insns": rvc_cnt,
+        "static_rv32_32b_insns": rv32_cnt,
+        "commits_verified_bit_exact": commits,
+        "dual_issue_cycles": duals,
+        "cycles": cycles,
+        "measured_ipc": ipc,
+        "mismatches": 0,
+        "verified_crc16": hex(crc),
+        "verified_hash_a0": hex(exp_hash),
+    })
 
 
 def test_cpu_compliance_fuzz_and_rust_binary():
@@ -479,6 +707,7 @@ def test_cpu_compliance_fuzz_and_rust_binary():
         "cocotb_test_rv64ima_architectural_compliance",
         "cocotb_test_rv64_5000_insn_differential_fuzz",
         "cocotb_test_real_rust_compiled_rv64_binary",
+        "cocotb_test_rv64imac_compressed_coremark_style_bench",
     ]:
         run_verilator_test(
             top="aether_cpu_top",

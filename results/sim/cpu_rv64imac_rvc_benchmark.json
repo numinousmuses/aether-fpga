@@ -1,0 +1,18 @@
+{
+  "status": "PASS",
+  "compiler": "rustc riscv64imac-unknown-none-elf (-C opt-level=2, native C/Zca enabled)",
+  "workload": "CoreMark-style Rust kernel (CRC-16 + 4-state FSM + 4x4 Matrix MAC, 4 iters; NOT official EEMBC certified CoreMark)",
+  "binary_bytes_rv64imac": 960,
+  "binary_bytes_rv64ima_uncompressed": 1308,
+  "rvc_code_size_reduction_pct": 26.61,
+  "static_rvc_16b_insns": 174,
+  "static_rv32_32b_insns": 153,
+  "commits_verified_bit_exact": 1512,
+  "dual_issue_cycles": 325,
+  "cycles": 1470,
+  "measured_ipc": 1.029,
+  "mismatches": 0,
+  "verified_crc16": "0xb299",
+  "verified_hash_a0": "0xb29900003b4b",
+  "evidence_level": 3
+}

@@ -77,8 +77,9 @@ module aether_cpu_top
     // -------------------------------------------------------------------------
     // Core FSM & Fetch/Execute Pipeline Registers
     // -------------------------------------------------------------------------
-    typedef enum logic [1:0] {
+    typedef enum logic [2:0] {
         PIPE_RUN,
+        PIPE_FETCH_HI,    // 1-cycle fetch of upper 16b for 32-bit insn straddling 8B boundary (PC%8==6)
         PIPE_WAIT_LSU,
         PIPE_WAIT_MULDIV,
         PIPE_WAIT_AETHER
@@ -86,9 +87,12 @@ module aether_cpu_top
 
     pipe_state_e state_q;
     logic [63:0] pc_q;
+    logic [15:0] straddle_lo16_q;
     assign pc_o           = pc_q;
-    assign if_req_valid_o = (state_q == PIPE_RUN);
-    assign if_req_pc_o    = {pc_q[63:3], 3'b000};
+    assign if_req_valid_o = (state_q == PIPE_RUN) || (state_q == PIPE_FETCH_HI);
+    assign if_req_pc_o    = (state_q == PIPE_FETCH_HI)
+                            ? ({pc_q[63:3], 3'b000} + 64'd8)
+                            : {pc_q[63:3], 3'b000};
 
     // Pending multi-cycle op tracking
     logic [63:0] pend_pc_q;
@@ -109,17 +113,73 @@ module aether_cpu_top
     end
 
     // -------------------------------------------------------------------------
-    // Dual Instruction Extraction & Decode
+    // Mixed-Width Dual-Issue RV64IMAC Instruction Extraction & RVC Expansion
     // -------------------------------------------------------------------------
-    wire        pc_hi_word = pc_q[2];
-    wire [31:0] raw_insn0  = pc_hi_word ? if_resp_data_i[63:32] : if_resp_data_i[31:0];
-    wire [31:0] raw_insn1  = if_resp_data_i[63:32];
-    wire        slot0_v    = (state_q == PIPE_RUN) && if_resp_valid_i;
-    wire        slot1_raw_v = slot0_v && DUAL_ISSUE && !pc_hi_word;
+    wire [15:0] hw0   = if_resp_data_i[15:0];
+    wire [15:0] hw1   = if_resp_data_i[31:16];
+    wire [15:0] hw2   = if_resp_data_i[47:32];
+    wire [15:0] hw3   = if_resp_data_i[63:48];
+    wire [1:0]  pc_hw = pc_q[2:1];
+
+    // 32-bit instruction starting at byte offset 6 straddles the 8-byte fetch line
+    wire need_fetch_hi = (state_q == PIPE_RUN) && if_resp_valid_i &&
+                         (pc_hw == 2'd3) && (hw3[1:0] == 2'b11);
+
+    logic [31:0] raw_insn0;
+    always_comb begin
+        if (state_q == PIPE_FETCH_HI) begin
+            raw_insn0 = {hw0, straddle_lo16_q};
+        end else begin
+            unique case (pc_hw)
+                2'd0: raw_insn0 = {hw1, hw0};
+                2'd1: raw_insn0 = {hw2, hw1};
+                2'd2: raw_insn0 = {hw3, hw2};
+                2'd3: raw_insn0 = {16'd0, hw3}; // Guaranteed 16-bit RVC when !need_fetch_hi
+            endcase
+        end
+    end
+
+    logic        is_rvc0, rvc_ill0;
+    logic [31:0] exp_insn0;
+    aether_rvc_decoder u_rvc0 (
+        .raw32_i    (raw_insn0),
+        .is_rvc_o   (is_rvc0),
+        .expanded_o (exp_insn0),
+        .illegal_o  (rvc_ill0)
+    );
+    wire [63:0] len0 = is_rvc0 ? 64'd2 : 64'd4;
+
+    // Slot 1 extraction for mixed 16-bit / 32-bit dual-issue within the same 64b fetch bundle
+    wire [2:0] off1 = {1'b0, pc_hw} + (is_rvc0 ? 3'd1 : 3'd2);
+    wire slot1_in_bundle = (off1 <= 3'd2) || ((off1 == 3'd3) && (hw3[1:0] != 2'b11));
+    logic [31:0] raw_insn1;
+    always_comb begin
+        unique case (off1)
+            3'd1:    raw_insn1 = {hw2, hw1};
+            3'd2:    raw_insn1 = {hw3, hw2};
+            3'd3:    raw_insn1 = {16'd0, hw3};
+            default: raw_insn1 = 32'h0000_0013;
+        endcase
+    end
+
+    logic        is_rvc1, rvc_ill1;
+    logic [31:0] exp_insn1;
+    aether_rvc_decoder u_rvc1 (
+        .raw32_i    (raw_insn1),
+        .is_rvc_o   (is_rvc1),
+        .expanded_o (exp_insn1),
+        .illegal_o  (rvc_ill1)
+    );
+    wire [63:0] len1 = is_rvc1 ? 64'd2 : 64'd4;
+
+    wire slot0_v     = ((state_q == PIPE_RUN) && if_resp_valid_i && !need_fetch_hi) ||
+                       ((state_q == PIPE_FETCH_HI) && if_resp_valid_i);
+    wire slot1_raw_v = (state_q == PIPE_RUN) && if_resp_valid_i && !need_fetch_hi &&
+                       DUAL_ISSUE && slot1_in_bundle && !rvc_ill1;
 
     decoded_uop_t u0, u1;
-    assign u0 = decode_rv64(slot0_v,     pc_q,         raw_insn0);
-    assign u1 = decode_rv64(slot1_raw_v, pc_q + 64'd4, raw_insn1);
+    assign u0 = decode_rv64(slot0_v,     pc_q,        exp_insn0);
+    assign u1 = decode_rv64(slot1_raw_v, pc_q + len0, exp_insn1);
 
     // -------------------------------------------------------------------------
     // Dual-Issue Compatibility Check (In-Order Scoreboard)
@@ -193,7 +253,7 @@ module aether_cpu_top
         .upd_target_i   (bpu_upd_target),
         .upd_is_call_i  (bpu_upd_call),
         .upd_is_ret_i   (bpu_upd_ret),
-        .upd_ret_addr_i (pc_q + 64'd4)
+        .upd_ret_addr_i (pc_q + len0)
     );
 
     // -------------------------------------------------------------------------
@@ -382,7 +442,7 @@ module aether_cpu_top
 
         bpu_upd_valid    = 1'b0;
         bpu_upd_taken    = 1'b0;
-        bpu_upd_target   = pc_q + 64'd4;
+        bpu_upd_target   = pc_q + len0;
         bpu_upd_call     = 1'b0;
         bpu_upd_ret      = 1'b0;
         br_mispred_evt   = 1'b0;
@@ -405,9 +465,12 @@ module aether_cpu_top
         next_state       = state_q;
 
         unique case (state_q)
-            PIPE_RUN: begin
-                if (slot0_v) begin
-                    if (u0.illegal) begin
+            PIPE_RUN, PIPE_FETCH_HI: begin
+                if (need_fetch_hi) begin
+                    next_state = PIPE_FETCH_HI;
+                end else if (slot0_v) begin
+                    next_state = PIPE_RUN;
+                    if (u0.illegal || rvc_ill0) begin
                         trap_valid = 1'b1;
                         trap_cause = 64'd2; // Illegal instruction
                         trap_tval  = {32'd0, u0.insn};
@@ -447,7 +510,7 @@ module aether_cpu_top
                                     commit0_wdata_o  = {59'd0, sched_sub_alloc_id_i};
                                     retired_cnt      = 2'd1;
                                     accel_launch_evt = 1'b1;
-                                    next_pc          = pc_q + 64'd4;
+                                    next_pc          = pc_q + len0;
                                 end
                             end
                             3'b001: begin // aether.poll
@@ -456,7 +519,7 @@ module aether_cpu_top
                                 commit0_valid_o = 1'b1;
                                 commit0_wdata_o = {32'd0, sched_done_bitmap_i};
                                 retired_cnt     = 2'd1;
-                                next_pc         = pc_q + 64'd4;
+                                next_pc         = pc_q + len0;
                             end
                             3'b010: begin // aether.wait
                                 if (sched_done_bitmap_i[rf_r0[4:0]] ||
@@ -466,7 +529,7 @@ module aether_cpu_top
                                     commit0_valid_o = 1'b1;
                                     commit0_wdata_o = wait_res_run;
                                     retired_cnt     = 2'd1;
-                                    next_pc         = pc_q + 64'd4;
+                                    next_pc         = pc_q + len0;
                                 end else begin
                                     next_state      = PIPE_WAIT_AETHER;
                                 end
@@ -477,10 +540,10 @@ module aether_cpu_top
                                 commit0_valid_o = 1'b1;
                                 commit0_wdata_o = {56'd0, hyp_cap_mask_i};
                                 retired_cnt     = 2'd1;
-                                next_pc         = pc_q + 64'd4;
+                                next_pc         = pc_q + len0;
                             end
                             default: begin
-                                next_pc = pc_q + 64'd4;
+                                next_pc = pc_q + len0;
                             end
                         endcase
                     end else if (u0.is_csr) begin
@@ -490,12 +553,12 @@ module aether_cpu_top
                         commit0_valid_o = 1'b1;
                         commit0_wdata_o = csr_rdata;
                         retired_cnt     = 2'd1;
-                        next_pc         = pc_q + 64'd4;
+                        next_pc         = pc_q + len0;
                     end else if (u0.is_jal) begin
                         rf_w0_en        = u0.rd_we;
-                        rf_w0_data      = pc_q + 64'd4;
+                        rf_w0_data      = pc_q + len0;
                         commit0_valid_o = 1'b1;
-                        commit0_wdata_o = pc_q + 64'd4;
+                        commit0_wdata_o = pc_q + len0;
                         retired_cnt     = 2'd1;
                         next_pc         = pc_q + u0.imm;
                         bpu_upd_valid   = 1'b1;
@@ -505,9 +568,9 @@ module aether_cpu_top
                         br_mispred_evt  = !bpu_pred_taken || (bpu_pred_target != next_pc);
                     end else if (u0.is_jalr) begin
                         rf_w0_en        = u0.rd_we;
-                        rf_w0_data      = pc_q + 64'd4;
+                        rf_w0_data      = pc_q + len0;
                         commit0_valid_o = 1'b1;
-                        commit0_wdata_o = pc_q + 64'd4;
+                        commit0_wdata_o = pc_q + len0;
                         retired_cnt     = 2'd1;
                         next_pc         = (rf_r0 + u0.imm) & ~64'd1;
                         bpu_upd_valid   = 1'b1;
@@ -518,7 +581,7 @@ module aether_cpu_top
                     end else if (u0.is_branch) begin
                         commit0_valid_o = 1'b1;
                         retired_cnt     = 2'd1;
-                        next_pc         = br_taken ? (pc_q + u0.imm) : (pc_q + 64'd4);
+                        next_pc         = br_taken ? (pc_q + u0.imm) : (pc_q + len0);
                         bpu_upd_valid   = 1'b1;
                         bpu_upd_taken   = br_taken;
                         bpu_upd_target  = pc_q + u0.imm;
@@ -536,10 +599,10 @@ module aether_cpu_top
                             commit1_valid_o = 1'b1;
                             commit1_wdata_o = alu1_res;
                             retired_cnt     = 2'd2;
-                            next_pc         = pc_q + 64'd8;
+                            next_pc         = pc_q + len0 + len1;
                         end else begin
                             retired_cnt     = 2'd1;
-                            next_pc         = pc_q + 64'd4;
+                            next_pc         = pc_q + len0;
                         end
                     end
                 end
@@ -604,23 +667,28 @@ module aether_cpu_top
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            state_q        <= PIPE_RUN;
-            pc_q           <= RESET_PC;
-            pend_pc_q      <= 64'd0;
-            pend_insn_q    <= 32'd0;
-            pend_rd_q      <= 5'd0;
-            pend_rd_we_q   <= 1'b0;
-            pend_next_pc_q <= 64'd0;
-            wait_task_id_q <= '0;
+            state_q         <= PIPE_RUN;
+            pc_q            <= RESET_PC;
+            straddle_lo16_q <= 16'd0;
+            pend_pc_q       <= 64'd0;
+            pend_insn_q     <= 32'd0;
+            pend_rd_q       <= 5'd0;
+            pend_rd_we_q    <= 1'b0;
+            pend_next_pc_q  <= 64'd0;
+            wait_task_id_q  <= '0;
         end else begin
             state_q <= next_state;
             pc_q    <= next_pc;
-            if (state_q == PIPE_RUN && next_state != PIPE_RUN) begin
+            if (need_fetch_hi) begin
+                straddle_lo16_q <= hw3;
+            end
+            if ((state_q == PIPE_RUN || state_q == PIPE_FETCH_HI) &&
+                (next_state == PIPE_WAIT_LSU || next_state == PIPE_WAIT_MULDIV || next_state == PIPE_WAIT_AETHER)) begin
                 pend_pc_q      <= u0.pc;
                 pend_insn_q    <= u0.insn;
                 pend_rd_q      <= u0.rd;
                 pend_rd_we_q   <= u0.rd_we;
-                pend_next_pc_q <= pc_q + 64'd4;
+                pend_next_pc_q <= pc_q + len0;
                 wait_task_id_q <= rf_r0[4:0];
             end
         end
