@@ -2,17 +2,11 @@
 // Subsystem C: Aether-Sched Hardware-Native Task Scheduler Top (aether_sched_top.sv)
 //
 // Teaching Note:
-// Autonomous multi-producer, multi-lane hardware DAG execution engine:
-//   - 3 Concurrent Submission Producers (WDRR-arbitrated):
-//       Producer 0: Aether-RV64 (`X_AETHER` 1-cycle submit)
-//       Producer 1: Aether-NIC (`Net2Sched` direct packet-to-task)
-//       Producer 2: Accelerators (nested / dynamic DAG child spawning!)
-//   - 6 Parallel Heterogeneous Dispatch Lanes:
-//       ENG_CPU, ENG_AI_VEC, ENG_CRYPTO, ENG_NET, ENG_STOR, ENG_FIN
-//   - 6 Completion Channels arbitrated into single-cycle O(1) dependency wakeup!
-//   - Ready-task dispatch latency: 1 cycle (2.5 ns @ 400 MHz).
-//   - Null-task complete launch-and-return: 3–5 cycles (7.5–12.5 ns @ 400 MHz)
-//     -> ~100x faster than host-mediated accelerator dispatch!
+// Uses the EXP-006 split metadata / Distributed-LUTRAM descriptor architecture:
+//   - 3 Submission Producers (CPU X_AETHER, SmartNIC Net2Sched, Nested Accel)
+//   - 6 Parallel Priority + EDF Engine Dispatch Lanes reading winning task
+//     descriptors from a shared reset-free LUTRAM bank (`desc_ram`).
+//   - 1-cycle ready dispatch, 1-cycle O(1) dependency wakeup, 3-cycle null RT!
 // =============================================================================
 module aether_sched_top
     import aether_pkg::*;
@@ -45,7 +39,7 @@ module aether_sched_top
     output logic [N_ENGINES-1:0]   eng_done_ready_o,
     input  task_done_t             eng_done_i [N_ENGINES],
 
-    // Broadcast Completion Notification & Live Done Bitmap (to CPU / NIC / Telemetry)
+    // Broadcast Completion Notification & Live Done Bitmap
     output logic                   done_bcast_valid_o,
     output task_done_t             done_bcast_o,
     output logic [N_TASKS-1:0]     done_bitmap_o,
@@ -56,14 +50,11 @@ module aether_sched_top
     output logic [63:0]            stat_completed_o,
     output logic [$clog2(N_TASKS):0] active_count_o
 );
-    // -------------------------------------------------------------------------
-    // Submission Producer Arbiter (CPU / SmartNIC / Nested Accelerator)
-    // -------------------------------------------------------------------------
+    // Submission Producer Arbiter
     logic [2:0] sub_gnt;
     logic [1:0] sub_gnt_idx;
     logic       sub_gnt_valid;
     logic       mat_sub_ready;
-
     logic [2:0][3:0] sub_weights;
     assign sub_weights = {4'd4, 4'd4, 4'd4};
 
@@ -80,9 +71,7 @@ module aether_sched_top
 
     assign sub_ready_o = mat_sub_ready ? sub_gnt : 3'b000;
 
-    // -------------------------------------------------------------------------
-    // Completion Return Arbiter (6 Engine Lanes -> 1 Broadcast/Cycle)
-    // -------------------------------------------------------------------------
+    // Completion Return Arbiter
     logic [N_ENGINES-1:0] done_gnt;
     logic [2:0]           done_gnt_idx;
     logic                 done_gnt_valid;
@@ -106,36 +95,38 @@ module aether_sched_top
     assign done_bcast_valid_o = done_gnt_valid;
     assign done_bcast_o       = eng_done_i[done_gnt_idx];
 
-    // -------------------------------------------------------------------------
-    // O(1) Hardware DAG Dependency Matrix
-    // -------------------------------------------------------------------------
+    // O(1) Hardware DAG Dependency Matrix + Reset-Free LUTRAM Descriptor Bank
     logic [N_TASKS-1:0] ready_vec, running_vec, combined_disp_mask;
-    task_desc_t         desc_table [N_TASKS];
+    engine_type_e       meta_eng  [N_TASKS];
+    logic [2:0]         meta_prio [N_TASKS];
+    logic [15:0]        meta_dl   [N_TASKS];
 
     aether_dep_matrix #(.N_TASKS(N_TASKS)) u_dep_mat (
-        .clk            (clk),
-        .rst_n          (rst_n),
-        .sub_valid_i    (sub_gnt_valid),
-        .sub_ready_o    (mat_sub_ready),
-        .sub_desc_i     (sub_desc_i[sub_gnt_idx]),
-        .sub_alloc_id_o (sub_alloc_id_o),
-        .disp_mask_i    (combined_disp_mask),
-        .done_valid_i   (done_gnt_valid),
-        .done_id_i      (eng_done_i[done_gnt_idx].task_id),
-        .cancel_valid_i (cancel_valid_i),
-        .cancel_id_i    (cancel_id_i),
-        .reap_valid_i   (reap_valid_i),
-        .reap_id_i      (reap_id_i),
-        .ready_vec_o    (ready_vec),
-        .running_vec_o  (running_vec),
-        .done_bitmap_o  (done_bitmap_o),
-        .desc_table_o   (desc_table),
-        .active_count_o (active_count_o)
+        .clk             (clk),
+        .rst_n           (rst_n),
+        .sub_valid_i     (sub_gnt_valid),
+        .sub_ready_o     (mat_sub_ready),
+        .sub_desc_i      (sub_desc_i[sub_gnt_idx]),
+        .sub_alloc_id_o  (sub_alloc_id_o),
+        .disp_mask_i     (combined_disp_mask),
+        .disp_rd_id_i    (eng_disp_id_o),
+        .disp_rd_desc_o  (eng_disp_desc_o),
+        .done_valid_i    (done_gnt_valid),
+        .done_id_i       (eng_done_i[done_gnt_idx].task_id),
+        .cancel_valid_i  (cancel_valid_i),
+        .cancel_id_i     (cancel_id_i),
+        .reap_valid_i    (reap_valid_i),
+        .reap_id_i       (reap_id_i),
+        .ready_vec_o     (ready_vec),
+        .running_vec_o   (running_vec),
+        .done_bitmap_o   (done_bitmap_o),
+        .meta_engine_o   (meta_eng),
+        .meta_priority_o (meta_prio),
+        .meta_deadline_o (meta_dl),
+        .active_count_o  (active_count_o)
     );
 
-    // -------------------------------------------------------------------------
-    // 6 Parallel Priority + EDF Engine Dispatch Lanes
-    // -------------------------------------------------------------------------
+    // 6 Parallel Lightweight Priority + EDF Engine Selectors
     logic [N_TASKS-1:0] lane_disp_onehot [N_ENGINES];
 
     genvar ge;
@@ -145,18 +136,18 @@ module aether_sched_top
                 .N_TASKS       (N_TASKS),
                 .TARGET_ENGINE (engine_type_e'(ge))
             ) u_rq (
-                .ready_vec_i    (ready_vec),
-                .desc_table_i   (desc_table),
-                .engine_ready_i (eng_disp_ready_i[ge]),
-                .disp_valid_o   (eng_disp_valid_o[ge]),
-                .disp_task_id_o (eng_disp_id_o[ge]),
-                .disp_desc_o    (eng_disp_desc_o[ge]),
-                .disp_onehot_o  (lane_disp_onehot[ge])
+                .ready_vec_i     (ready_vec),
+                .meta_engine_i   (meta_eng),
+                .meta_priority_i (meta_prio),
+                .meta_deadline_i (meta_dl),
+                .engine_ready_i  (eng_disp_ready_i[ge]),
+                .disp_valid_o    (eng_disp_valid_o[ge]),
+                .disp_task_id_o  (eng_disp_id_o[ge]),
+                .disp_onehot_o   (lane_disp_onehot[ge])
             );
         end
     endgenerate
 
-    // Combine disjoint per-engine onehot dispatch masks
     always_comb begin
         combined_disp_mask = '0;
         for (int e = 0; e < N_ENGINES; e++) begin
@@ -164,7 +155,6 @@ module aether_sched_top
         end
     end
 
-    // Hardware Telemetry Counters
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             stat_submitted_o  <= 64'd0;

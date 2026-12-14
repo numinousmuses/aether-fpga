@@ -1,11 +1,11 @@
 // =============================================================================
-// Subsystem C: Priority + EDF Ready-Task Selector (aether_ready_queue.sv)
+// Subsystem C: Lightweight Priority + EDF Selector (aether_ready_queue.sv)
 //
-// Teaching Note:
-// Instantiated once per heterogeneous engine lane (6 lanes in parallel!).
-// Among all READY tasks targeting `TARGET_ENGINE`, selects the highest-priority
-// task (tie-breaking by earliest deadline, i.e., smallest `deadline` value) in
-// a single clock cycle, enabling up to 6 dispatches/cycle (2.4 Gdec/s @ 400MHz).
+// Teaching Note (EXP-006 Optimization):
+// Inspects ONLY lightweight 22-bit metadata (`engine`, `priority`, `deadline`)
+// and outputs ONLY the 5-bit `disp_task_id_o`! The 256-bit `task_desc_t` payload
+// is read directly from `aether_dep_matrix`'s Distributed LUTRAM (`desc_ram`),
+// eliminating 6 x 32:1 x 256-bit LUT6 muxes!
 // =============================================================================
 module aether_ready_queue
     import aether_pkg::*;
@@ -14,12 +14,13 @@ module aether_ready_queue
     parameter engine_type_e TARGET_ENGINE = ENG_AI_VEC
 ) (
     input  logic [N_TASKS-1:0] ready_vec_i,
-    input  task_desc_t         desc_table_i [N_TASKS],
+    input  engine_type_e       meta_engine_i   [N_TASKS],
+    input  logic [2:0]         meta_priority_i [N_TASKS],
+    input  logic [15:0]        meta_deadline_i [N_TASKS],
     input  logic               engine_ready_i,
 
     output logic               disp_valid_o,
     output task_id_t           disp_task_id_o,
-    output task_desc_t         disp_desc_o,
     output logic [N_TASKS-1:0] disp_onehot_o
 );
     always_comb begin
@@ -37,23 +38,22 @@ module aether_ready_queue
 
         for (int i = 0; i < N_TASKS; i++) begin
             better = 1'b0;
-            if (ready_vec_i[i] && (desc_table_i[i].engine == TARGET_ENGINE)) begin
+            if (ready_vec_i[i] && (meta_engine_i[i] == TARGET_ENGINE)) begin
                 better = !found ||
-                         (desc_table_i[i].priority_lvl > best_prio) ||
-                         ((desc_table_i[i].priority_lvl == best_prio) &&
-                          (desc_table_i[i].deadline < best_dl));
+                         (meta_priority_i[i] > best_prio) ||
+                         ((meta_priority_i[i] == best_prio) &&
+                          (meta_deadline_i[i] < best_dl));
                 if (better) begin
                     found     = 1'b1;
                     best_id   = i[TASK_ID_W-1:0];
-                    best_prio = desc_table_i[i].priority_lvl;
-                    best_dl   = desc_table_i[i].deadline;
+                    best_prio = meta_priority_i[i];
+                    best_dl   = meta_deadline_i[i];
                 end
             end
         end
 
         disp_valid_o   = found;
         disp_task_id_o = best_id;
-        disp_desc_o    = desc_table_i[best_id];
         disp_onehot_o  = (found && engine_ready_i) ? (32'd1 << best_id) : 32'd0;
     end
 

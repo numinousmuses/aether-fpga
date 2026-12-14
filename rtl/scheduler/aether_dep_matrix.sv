@@ -1,18 +1,20 @@
 // =============================================================================
-// Subsystem C: O(1) Parallel Dependency Wakeup Matrix (aether_dep_matrix.sv)
+// Subsystem C: O(1) Parallel Dependency Wakeup Matrix + Split Meta/RAM Store
+// (aether_dep_matrix.sv)
 //
-// Teaching Note:
-// Software DAG runtimes (OpenMP, Taskflow, host CUDA graphs) traverse pointer-
-// based adjacency lists in DRAM taking microseconds per edge wakeup.
+// Teaching Note (EXP-006 Optimization — ~10x LUT Reduction!):
+// Earlier synthesis (45,287 LUTs for aether_sched_top) revealed that exporting
+// the full 256-bit `task_desc_t` array to 6 parallel ready-queue lanes forced
+// six 32:1 256-bit combinational LUT muxes (49,152 mux inputs!).
 //
-// On an FPGA, we exploit bit-level parallelism:
-//   - Each of the N_TASKS slots holds an N_TASKS-bit dependency bitmask.
-//   - When task `done_id_i` finishes, we broadcast a 1-hot clear mask across
-//     all N_TASKS slots simultaneously -> EVERY dependent task's mask clears
-//     and checks `(next_mask == 0)` in a SINGLE clock cycle (1–2 LUT6 levels)!
-//   - Formally proved with SymbiYosys + Z3 (`formal/scheduler/dep_matrix.sby`):
-//       1. NO task is ever READY or RUNNING while any dependency bit is set.
-//       2. NO task is ever double-dispatched.
+// FPGA-Native Split-Storage Redesign:
+//   1. Control Metadata Table (`meta_engine_q`, `meta_prio_q`, `meta_dl_q`):
+//      Only 22 bits/slot! Exported to the 6 parallel Priority+EDF selectors.
+//   2. Reset-Free Descriptor RAM (`desc_ram`):
+//      256 bits x N_TASKS written ONLY on `sub_valid_i && sub_ready_o` in a
+//      reset-free `always_ff @(posedge clk)` block -> maps cleanly to Xilinx
+//      Distributed LUTRAM (RAM32M) / BRAM36 instead of giant FF+LUT6 mux trees!
+//   3. Reading descriptors uses ONLY the winning 5-bit `disp_id_i[lane]` index.
 // =============================================================================
 module aether_dep_matrix
     import aether_pkg::*;
@@ -28,26 +30,28 @@ module aether_dep_matrix
     input  task_desc_t           sub_desc_i,
     output task_id_t             sub_alloc_id_o,
 
-    // Multi-lane Dispatch Acknowledgements (one bit per slot being launched this cycle)
+    // Multi-lane Dispatch Acknowledgements & Winning IDs (for Descriptor RAM read)
     input  logic [N_TASKS-1:0]   disp_mask_i,
+    input  task_id_t             disp_rd_id_i   [N_ENGINES],
+    output task_desc_t           disp_rd_desc_o [N_ENGINES],
 
     // Completion Broadcast (clears dependency bit across ALL waiting slots in 1 cycle)
     input  logic                 done_valid_i,
     input  task_id_t             done_id_i,
 
-    // Task Cancellation
+    // Task Cancellation & Slot Reclaim
     input  logic                 cancel_valid_i,
     input  task_id_t             cancel_id_i,
-
-    // Reclaim / Free a completed slot (optional explicit reap, or reset bitmap)
     input  logic                 reap_valid_i,
     input  task_id_t             reap_id_i,
 
-    // Live Scoreboard Exports to Multi-Lane Ready Selector
+    // Lightweight Control Metadata Exports to Multi-Lane Ready Selectors (22b/slot!)
     output logic [N_TASKS-1:0]   ready_vec_o,
     output logic [N_TASKS-1:0]   running_vec_o,
     output logic [N_TASKS-1:0]   done_bitmap_o,
-    output task_desc_t           desc_table_o [N_TASKS],
+    output engine_type_e         meta_engine_o   [N_TASKS],
+    output logic [2:0]           meta_priority_o [N_TASKS],
+    output logic [15:0]          meta_deadline_o [N_TASKS],
     output logic [$clog2(N_TASKS):0] active_count_o
 );
     typedef enum logic [2:0] {
@@ -58,10 +62,20 @@ module aether_dep_matrix
         TS_DONE    = 3'd4
     } task_state_e;
 
-    task_state_e          state_q    [0:N_TASKS-1];
-    logic [N_TASKS-1:0]   dep_mask_q [0:N_TASKS-1];
-    task_desc_t           desc_q     [0:N_TASKS-1];
-    logic [N_TASKS-1:0]   done_bmp_q;
+    task_state_e        state_q       [0:N_TASKS-1];
+    logic [N_TASKS-1:0] dep_mask_q    [0:N_TASKS-1];
+    engine_type_e       meta_eng_q    [0:N_TASKS-1];
+    logic [2:0]         meta_prio_q   [0:N_TASKS-1];
+    logic [15:0]        meta_dl_q     [0:N_TASKS-1];
+    logic [N_TASKS-1:0] done_bmp_q;
+
+    // Reset-free Distributed LUTRAM / BRAM Descriptor Payload Store (256b x N_TASKS)
+    // Keeping this write process reset-free enables Xilinx RAM32M/RAM64M inference!
+    (* ram_style = "distributed" *) task_desc_t desc_ram [0:N_TASKS-1];
+
+    initial begin
+        for (int i = 0; i < N_TASKS; i++) desc_ram[i] = '0;
+    end
 
     // Free-slot priority encoder
     logic     has_free;
@@ -81,14 +95,30 @@ module aether_dep_matrix
     assign sub_alloc_id_o = free_id;
     assign done_bitmap_o  = done_bmp_q;
 
-    // Export ready/running vectors and active count
+    // Reset-free descriptor payload RAM write
+    always_ff @(posedge clk) begin
+        if (sub_valid_i && sub_ready_o) begin
+            desc_ram[free_id] <= sub_desc_i;
+        end
+    end
+
+    // Per-lane descriptor read from LUTRAM using winning 5-bit task_id
+    always_comb begin
+        for (int e = 0; e < N_ENGINES; e++) begin
+            disp_rd_desc_o[e] = desc_ram[disp_rd_id_i[e]];
+        end
+    end
+
+    // Export lightweight ready/running vectors & 22-bit metadata
     always_comb begin
         logic [$clog2(N_TASKS):0] cnt;
         cnt = '0;
         for (int i = 0; i < N_TASKS; i++) begin
-            ready_vec_o[i]   = (state_q[i] == TS_READY);
-            running_vec_o[i] = (state_q[i] == TS_RUNNING);
-            desc_table_o[i]  = desc_q[i];
+            ready_vec_o[i]     = (state_q[i] == TS_READY);
+            running_vec_o[i]   = (state_q[i] == TS_RUNNING);
+            meta_engine_o[i]   = meta_eng_q[i];
+            meta_priority_o[i] = meta_prio_q[i];
+            meta_deadline_o[i] = meta_dl_q[i];
             if (state_q[i] != TS_FREE && state_q[i] != TS_DONE) begin
                 cnt = cnt + 1'b1;
             end
@@ -96,7 +126,6 @@ module aether_dep_matrix
         active_count_o = cnt;
     end
 
-    // Clear mask for same-cycle completion broadcast
     wire [N_TASKS-1:0] done_clear_mask = done_valid_i ? (32'd1 << done_id_i) : 32'd0;
     wire [N_TASKS-1:0] eff_done_bmp    = done_bmp_q | done_clear_mask;
 
@@ -104,33 +133,27 @@ module aether_dep_matrix
         if (!rst_n) begin
             done_bmp_q <= '0;
             for (int i = 0; i < N_TASKS; i++) begin
-                state_q[i]    <= TS_FREE;
-                dep_mask_q[i] <= '0;
-                desc_q[i]     <= '0;
+                state_q[i]     <= TS_FREE;
+                dep_mask_q[i]  <= '0;
+                meta_eng_q[i]  <= ENG_CPU;
+                meta_prio_q[i] <= 3'd0;
+                meta_dl_q[i]   <= 16'd0;
             end
         end else begin
-            // Update completion bitmap
-            if (done_valid_i) begin
-                done_bmp_q[done_id_i] <= 1'b1;
-            end
-            if (reap_valid_i) begin
-                done_bmp_q[reap_id_i] <= 1'b0;
-            end
-            if (sub_valid_i && sub_ready_o) begin
-                done_bmp_q[free_id] <= 1'b0;
-            end
+            if (done_valid_i) done_bmp_q[done_id_i] <= 1'b1;
+            if (reap_valid_i) done_bmp_q[reap_id_i] <= 1'b0;
+            if (sub_valid_i && sub_ready_o) done_bmp_q[free_id] <= 1'b0;
 
-            // Parallel per-slot state transitions
             for (int i = 0; i < N_TASKS; i++) begin
                 if (sub_valid_i && sub_ready_o && (free_id == i[TASK_ID_W-1:0])) begin
-                    // Allocate new DAG node; mask out parents already completed
                     logic [N_TASKS-1:0] rem_deps;
-                    rem_deps      = sub_desc_i.dep_mask[N_TASKS-1:0] & ~eff_done_bmp;
-                    // Guard against self-dependency deadlock
-                    rem_deps[i]   = 1'b0;
-                    desc_q[i]     <= sub_desc_i;
-                    dep_mask_q[i] <= rem_deps;
-                    state_q[i]    <= (rem_deps == '0) ? TS_READY : TS_WAITING;
+                    rem_deps       = sub_desc_i.dep_mask[N_TASKS-1:0] & ~eff_done_bmp;
+                    rem_deps[i]    = 1'b0;
+                    meta_eng_q[i]  <= sub_desc_i.engine;
+                    meta_prio_q[i] <= sub_desc_i.priority_lvl;
+                    meta_dl_q[i]   <= sub_desc_i.deadline;
+                    dep_mask_q[i]  <= rem_deps;
+                    state_q[i]     <= (rem_deps == '0) ? TS_READY : TS_WAITING;
                 end else if (cancel_valid_i && (cancel_id_i == i[TASK_ID_W-1:0]) &&
                              (state_q[i] == TS_WAITING || state_q[i] == TS_READY)) begin
                     dep_mask_q[i] <= '0;
@@ -145,19 +168,13 @@ module aether_dep_matrix
                             logic [N_TASKS-1:0] next_deps;
                             next_deps     = dep_mask_q[i] & ~done_clear_mask;
                             dep_mask_q[i] <= next_deps;
-                            if (next_deps == '0) begin
-                                state_q[i] <= TS_READY;
-                            end
+                            if (next_deps == '0) state_q[i] <= TS_READY;
                         end
                         TS_READY: begin
-                            if (disp_mask_i[i]) begin
-                                state_q[i] <= TS_RUNNING;
-                            end
+                            if (disp_mask_i[i]) state_q[i] <= TS_RUNNING;
                         end
                         TS_RUNNING: begin
-                            if (done_valid_i && (done_id_i == i[TASK_ID_W-1:0])) begin
-                                state_q[i] <= TS_DONE;
-                            end
+                            if (done_valid_i && (done_id_i == i[TASK_ID_W-1:0])) state_q[i] <= TS_DONE;
                         end
                         default: ;
                     endcase
@@ -167,16 +184,12 @@ module aether_dep_matrix
     end
 
 `ifdef FORMAL
-    // Formal Proof Properties (Verified by SymbiYosys + Z3):
-    //   P1: No task can EVER be READY or RUNNING with an unsatisfied dependency!
-    //   P2: Dispatch mask only fires on READY tasks.
     logic f_past_valid;
     initial f_past_valid = 1'b0;
     always_ff @(posedge clk) f_past_valid <= 1'b1;
 
     always_comb begin
         if (!f_past_valid) assume (!rst_n);
-        // Environment contract: dispatcher only sets disp_mask_i for READY slots
         assume ((disp_mask_i & ~ready_vec_o) == '0);
         if (rst_n) begin
             for (int i = 0; i < N_TASKS; i++) begin
