@@ -40,3 +40,4 @@ baselines/repos/
 .vscode/
 .idea/
 *.swp
+synthesis/work_*/

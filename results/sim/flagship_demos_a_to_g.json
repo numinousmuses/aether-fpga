@@ -1,8 +1,8 @@
 {
   "status": "PASS",
   "demo_a_net2accel_rpc": {
-    "wire_to_wire_cycles": 7,
-    "wire_to_wire_ns_at_400mhz": 17.5,
+    "wire_to_wire_cycles": 8,
+    "wire_to_wire_ns_at_400mhz": 20.0,
     "vec_mac_result": 52,
     "host_cpu_cycles": 0
   },
