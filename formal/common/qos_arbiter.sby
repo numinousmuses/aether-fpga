@@ -1,0 +1,13 @@
+[options]
+mode prove
+depth 12
+
+[engines]
+smtbmc z3
+
+[script]
+read -formal -sv aether_qos_arbiter.sv
+prep -top aether_qos_arbiter
+
+[files]
+../../rtl/common/aether_qos_arbiter.sv

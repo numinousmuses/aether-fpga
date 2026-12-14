@@ -1,0 +1,13 @@
+[options]
+mode prove
+depth 12
+
+[engines]
+smtbmc z3
+
+[script]
+read -formal -sv aether_skid_buf.sv
+prep -top aether_skid_buf
+
+[files]
+../../rtl/common/aether_skid_buf.sv

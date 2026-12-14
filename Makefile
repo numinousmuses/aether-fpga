@@ -3,13 +3,14 @@
 # =============================================================================
 # Toolchain paths (auto-detects ~/tools/oss-cad-suite if installed)
 OSS_CAD_BIN ?= $(HOME)/tools/oss-cad-suite/bin
-export PATH := $(OSS_CAD_BIN):$(HOME)/tools/sv2v/sv2v-macOS:$(HOME)/.cargo/bin:$(HOME)/.local/bin:$(PATH)
+OSS_PY3_BIN ?= $(HOME)/tools/oss-cad-suite/py3bin
+export PATH := $(OSS_PY3_BIN):$(OSS_CAD_BIN):$(HOME)/tools/sv2v/sv2v-macOS:$(HOME)/.cargo/bin:$(HOME)/.local/bin:$(PATH)
 
 PYTHON      ?= $(shell $(OSS_CAD_BIN)/cocotb-config --python-bin 2>/dev/null || command -v python3)
-SLANG       ?= slang
-VERILATOR   ?= verilator
-YOSYS       ?= yosys
-SBY         ?= sby
+SLANG       ?= $(OSS_CAD_BIN)/slang
+VERILATOR   ?= $(OSS_CAD_BIN)/verilator
+YOSYS       ?= $(OSS_CAD_BIN)/yosys
+SBY         ?= $(OSS_CAD_BIN)/sby
 CXX         ?= clang++
 CXXFLAGS    ?= -std=c++23 -O2 -Wall -Wextra
 
