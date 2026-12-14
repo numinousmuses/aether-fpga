@@ -35,6 +35,25 @@ Every experiment records **Hypothesis → Measurement → Trade-offs → Decisio
   - `N = 32` → **67 LUTs**, comb. depth **5**
 - **Decision**: **RETAIN** Hardcaml tree generator for high-fan-in scheduler/interconnect arbitration.
 
-## EXP-006: Scheduler Descriptor Mux Bottleneck Discovery (L4)
-- **Observation**: Full 6-lane `aether_sched_top` synthesized to 45,287 LUTs despite `aether_dep_matrix` needing < 2,000 LUTs, because 6 parallel `aether_ready_queue` lanes each instantiated a 32:1 mux over the full 256-bit `task_desc_t`.
-- **Actionable Next Optimization**: Select the 5-bit `disp_task_id_o` first via Hardcaml balanced tree, then fetch the 256-bit `task_desc_t` from a shared BRAM36/URAM descriptor bank (~3,000 LUTs total — a ~15× LUT reduction!).
+## EXP-006: Scheduler Split-Metadata + Reset-Free LUTRAM Optimization (L4)
+- **Hypothesis**: Separating lightweight 22-bit scheduling metadata (`engine`, `priority`, `deadline`) from the 256-bit `task_desc_t` payload stored in a reset-free distributed LUTRAM (`RAM32M16`) eliminates 6× 32:1 256-bit LUT mux trees across `aether_ready_queue`.
+- **Implementation**: Refactored `aether_dep_matrix.sv`, `aether_ready_queue.sv`, and `aether_sched_top.sv` to arbitrate on 22-bit metadata first, then index reset-free `desc_ram` by the winning 5-bit `disp_id`.
+- **Measured Result (L4 Yosys `xcup`)**:
+  - Before: `45,287 LUTs`, `9,705 FFs`, `0 LUTRAM`
+  - After: **`11,238 LUTs (-75.2%)`**, **`2,089 FFs (-78.5%)`**, **`114 RAM32M16 LUTRAMs`**
+  - Formal `dep_matrix.sby` k-induction and all unit/SoC simulations continue to **PASS**.
+- **Decision**: **RETAIN**.
+
+## EXP-007: Storage KV Engine Reset-Free LUTRAM Optimization (L4)
+- **Hypothesis**: Decoupling the 64-bit `valid_q` reset bitmap from the 64×132-bit `kv_ram` in `aether_kv_engine.sv` allows Xilinx `RAM64X1S` distributed RAM inference instead of exploding 8,448 bits into FFs.
+- **Measured Result (L4 Yosys `xcup`)**:
+  - Before: `6,994 LUTs`, `10,268 FFs`, `0 LUTRAM`
+  - After: **`2,018 LUTs (-71.1%)`**, **`1,820 FFs (-82.3%)`**, **`132 RAM64X1S LUTRAMs`**
+  - Combined with EXP-006, total AETHER platform shell dropped from `78,696 LUTs` → **`39,671 LUTs (-49.6%)`** and `43,142 FFs` → **`27,078 FFs (-37.2%)`**.
+- **Decision**: **RETAIN**.
+
+## EXP-008: Full-SoC 10,000-Cycle Backpressure Stress Discovery (L3)
+- **Observation**: Running 10,000 continuous cycles of mixed AI RPC + FinTick + CPU `X_AETHER` + adversarial DMA under 20% TX / 25% HBM backpressure uncovered 3 integration hazards invisible in 50-cycle demos (scheduler slot exhaustion after 32 tasks, stale `rpc_want_reply_q` cross-producer leakage, and unbuffered RPC TX drops under TX stalls).
+- **Fix**: Added an autonomous hardware slot reaper (immediate NIC reap + 15-cycle CPU grace window), completion/reuse reply-flag clearing, and a 16-entry `aether_sync_fifo` (`u_rpc_tx_fifo`) in `aether_soc_top.sv`.
+- **Measured Result**: **0 deadlocks, 0 packet loss (409/409), 0 security leaks (425/425 blocked), 1,089 CPU `X_AETHER` loops** over 10,000 cycles.
+- **Decision**: **RETAIN**.

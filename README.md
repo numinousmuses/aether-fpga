@@ -1,15 +1,20 @@
-# AETHER — Autonomous FPGA Computing Platform
+# AETHER: A Hardware-Native Operating Architecture for Autonomous FPGA Computing
 
-**AETHER** is an FPGA-native, host-independent computing architecture that unifies six independently verifiable and benchmarkable hardware subsystems into a single coherent platform:
+**AETHER** moves core operating-system and infrastructure responsibilities — scheduling, networking, address translation, multi-tenant isolation, and computational storage — directly into reconfigurable hardware, turning the FPGA into an **autonomous computing platform** rather than a host-managed peripheral accelerator.
 
-| ID | Subsystem | Codename | Primary RTL | Key Architectural Thesis |
+Its primary contribution is not six isolated IP blocks, but their **integration into a single host-independent hardware operating architecture** where steady-state network-to-compute, storage-to-network, and multi-accelerator DAG pipelines execute with **zero external host CPU instructions**:
+
+| ID | Subsystem | Conventional Equivalent | Primary RTL | Key Architectural Thesis |
 |---|---|---|---|---|
-| **A** | FPGA-Native RISC-V Processor | **Aether-RV64** | `rtl/cpu/` | Dual-issue RV64IMAC+Priv(M/S/U)+Sv39+`X_AETHER` core with BRAM/LUTRAM banked register file, GShare+BTB+RAS, store-to-load forwarding, and single-cycle accelerator dispatch |
-| **B** | Programmable FPGA SmartNIC | **Aether-NIC** | `rtl/smartnic/` | 512-bit cut-through streaming datapath (200G–400G class), 2-cycle L2/L3/L4/RoCEv2/HW-RPC parser, programmable flow steering, QoS shaper, and zero-host network-to-scheduler dispatch |
-| **C** | Hardware-Native Task Scheduler | **Aether-Sched** | `rtl/scheduler/` | Hardware DAG execution engine with O(1) parallel dependency wakeup matrix, EDF + priority multi-lane dispatch, nested accelerator-generated tasks, and sub-100 ns launch-and-return |
-| **D** | FPGA Fabric Hypervisor | **Aether-Hyp** | `rtl/hypervisor/` | Hardware protection domains (`pd_id`), 1-cycle capability firewall across DMA/MMU/NIC/Storage/Scheduler, PR decoupler + state zeroization, interrupt rate limiting, and Rust control plane |
-| **E** | Computational Storage Engine | **Aether-Store** | `rtl/storage/` | Autonomous NVMe SQ/CQ/PRP host controller with wire-speed 512-bit inline SQL predicate filter, hardware KV hash lookup, CRC32C, and direct storage-to-network/accelerator bypass |
-| **F** | Hardware Memory Management | **Aether-MMU** | `rtl/memory/` | Multi-lane L1/L2 Sv39 + RISC-V IOMMU-style TLB (1-cycle hit, 4K/2M/1G pages), parallel hardware page table walker, `pd_id` isolation, and QoS-weighted HBM/DDR channel arbiter |
+| **A** | **Aether-RV64** | Application CPU / Control Plane | `rtl/cpu/` | Dual-issue RV64IMA+Zicsr+Priv(M/S/U)+Sv39+`X_AETHER` core with LVT 4R2W LUTRAM register file, GShare+BTB+RAS, store-to-load forwarding, and single-cycle accelerator dispatch |
+| **B** | **Aether-NIC** | SmartNIC / Network Stack | `rtl/smartnic/` | 512-bit cut-through streaming datapath (200G–400G class), L2/L3/L4/RoCEv2/HW-RPC parser, programmable flow steering, token-bucket QoS, and zero-host `Net2Sched` dispatch |
+| **C** | **Aether-Sched** | OS Task & DAG Scheduler | `rtl/scheduler/` | Hardware DAG execution engine with O(1) parallel dependency wakeup matrix, split-metadata LUTRAM descriptor store, 6 parallel dispatch lanes, and sub-100 ns launch-and-return |
+| **D** | **Aether-Hyp** | Fabric Hypervisor | `rtl/hypervisor/` | Hardware protection domains (`pd_id`), 1-cycle capability firewall, live DPR decoupler + in-flight draining + deterministic secret zeroization, IRQ flood limiter, and Rust control plane |
+| **E** | **Aether-Store** | Computational Storage Stack | `rtl/storage/` | Autonomous NVMe 2.0 SQ/CQ/PRP host controller with wire-speed 512-bit inline SQL predicate filter, reset-free LUTRAM KV hash index, and direct storage-to-network bypass |
+| **F** | **Aether-MMU** | MMU / IOMMU | `rtl/memory/` | 4-lane Sv39 L1 TLB (1-cycle hit, 4K/2M/1G pages), autonomous 3-level hardware PTW, zero-stale `IOTINVAL_PD`, and QoS-weighted HBM/DDR memory arbiter |
+| **SoC** | **Aether-SoC** | Integrated Computer | `rtl/soc/` + `boards/v80/` | Unified autonomous SoC + AI/Crypto/Financial accelerators + AMBA AXI4 HBM, 200G DCMAC CDC, and PCIe Gen5 NVMe P2P hardware bridges |
+
+> **Evidence-Level Discipline**: Every metric in this repository is strictly tagged by evidence level — **L1** (Analytical), **L3** (Cycle-Accurate Verilator RTL Sim at assumed clock), **L4** (Yosys `xcup` Xilinx UltraScale+ Post-Synthesis), **L5** (`nextpnr-ecp5` Real Post-Place-and-Route STA on Lattice ECP5-85F), and **L6** (Physical Hardware — local host CPU dispatch baselines measured on Apple Silicon; physical AMD Alveo V80 + Vivado deployment requires external hardware/license, documented in [LIMITATIONS.md](LIMITATIONS.md)).
 
 ---
 
