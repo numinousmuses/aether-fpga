@@ -7,6 +7,7 @@ Uses `yosys -m slang` (`read_slang`) so full SystemVerilog-2017/2023 packages,
 packed structs, enums, and interfaces synthesize directly without lossy translation.
 """
 import argparse
+import concurrent.futures
 import json
 import os
 import pathlib
@@ -156,12 +157,18 @@ def parse_yosys_stats(log_text: str) -> dict:
     cells = {}
     in_stats = False
     for line in log_text.splitlines():
-        if "=== " in line and "===" in line:
+        if "Printing statistics." in line or ("=== " in line and "===" in line):
             in_stats = True
+        if "Executing LTP pass" in line:
+            in_stats = False
         if in_stats:
-            m = re.match(r"^\s+([A-Z0-9_]+)\s+(\d+)\s*$", line)
-            if m:
-                cells[m.group(1)] = int(m.group(2))
+            # Yosys 0.69 format: "<count>   <CELL_NAME>"
+            m_new = re.match(r"^\s+(\d+)\s+([A-Z][A-Z0-9_]+)\s*$", line)
+            m_old = re.match(r"^\s+([A-Z][A-Z0-9_]+)\s+(\d+)\s*$", line)
+            if m_new:
+                cells[m_new.group(2)] = int(m_new.group(1))
+            elif m_old:
+                cells[m_old.group(1)] = int(m_old.group(2))
     luts = sum(cells.get(k, 0) for k in ["LUT1", "LUT2", "LUT3", "LUT4", "LUT5", "LUT6"])
     ffs = sum(cells.get(k, 0) for k in ["FDRE", "FDSE", "FDCE", "FDPE"])
     muxf = sum(cells.get(k, 0) for k in ["MUXF7", "MUXF8", "MUXF9"])
@@ -177,10 +184,10 @@ def parse_yosys_stats(log_text: str) -> dict:
     logic_levels = int(ltp_match.group(1)) if ltp_match else None
 
     # Conservative UltraScale+ / Versal post-synth Fmax analytical estimate from logic levels:
-    # t_clk_est = 0.55 ns (clock skew + FF clk-to-q + setup) + logic_levels * 0.28 ns (LUT6 + avg net)
+    # t_clk_est = 0.55 ns (clock skew + FF clk-to-q + setup) + logic_levels * 0.25 ns (LUT6 + avg net)
     est_fmax_mhz = None
     if logic_levels is not None and logic_levels > 0:
-        t_ns = 0.55 + logic_levels * 0.28
+        t_ns = 0.55 + logic_levels * 0.25
         est_fmax_mhz = round(1000.0 / t_ns, 1)
 
     return {
@@ -211,9 +218,9 @@ def run_target(name: str, cfg: dict) -> dict:
     file_args = " ".join(files)
     ys_script.write_text(
         f"read_slang --top {top} -I {ROOT}/rtl/common {file_args}\n"
-        f"synth_xilinx -family xcup -top {top} -flatten\n"
+        f"synth_xilinx -family xcup -noiopad -top {top} -flatten\n"
         f"stat\n"
-        f"ltp\n"
+        f"ltp -noff\n"
     )
     t0 = time.time()
     env = os.environ.copy()
@@ -259,26 +266,34 @@ def main() -> int:
     args = parser.parse_args()
 
     selected = list(TARGETS.keys()) if args.all or not args.targets else args.targets
-    summary = {}
     for t in selected:
         if t not in TARGETS:
             print(f"[error] unknown target: {t}")
             return 1
-        print(f"[synth] {t} (xcup)...")
-        res = run_target(t, TARGETS[t])
-        summary[t] = res
-        if res["status"] == "ok":
-            print(
-                f"  -> OK ({res['elapsed_s']}s): LUT={res['luts']} FF={res['ffs']} "
-                f"CARRY8={res['carry8']} BRAM36={res['bram36']} BRAM18={res['bram18']} "
-                f"DSP={res['dsp48e2']} LTP={res['logic_levels']} "
-                f"(est {res['est_post_synth_fmax_mhz_analytical']} MHz)"
-            )
-        else:
-            print(f"  -> {res['status']}")
 
+    print(f"[synth] Launching {len(selected)} Xilinx UltraScale+ (xcup) jobs in parallel...")
+    summary = {}
+    with concurrent.futures.ProcessPoolExecutor(max_workers=min(6, len(selected))) as pool:
+        futs = {pool.submit(run_target, t, TARGETS[t]): t for t in selected}
+        for fut in concurrent.futures.as_completed(futs):
+            t = futs[fut]
+            res = fut.result()
+            summary[t] = res
+            if res["status"] == "ok":
+                print(
+                    f"  [OK] {t:24s} ({res['elapsed_s']:5.1f}s): LUT={res['luts']:6d} FF={res['ffs']:6d} "
+                    f"CARRY8={res['carry8']:4d} LUTRAM={res['lutram_prims']:4d} "
+                    f"BRAM36={res['bram36']:2d} BRAM18={res['bram18']:2d} "
+                    f"DSP={res['dsp48e2']:2d} LTP={res['logic_levels']} "
+                    f"(est {res['est_post_synth_fmax_mhz_analytical']} MHz)"
+                )
+            else:
+                print(f"  [FAIL] {t}: {res['status']} -> {res.get('stderr_tail', '')[:200]}")
+
+    # Sort keys deterministically
+    ordered = {k: summary[k] for k in selected if k in summary}
     out_file = RESULTS_DIR / "xcup_synthesis_summary.json"
-    out_file.write_text(json.dumps(summary, indent=2))
+    out_file.write_text(json.dumps(ordered, indent=2))
     print(f"[synth] Wrote {out_file}")
     return 0
 

@@ -39,26 +39,38 @@ module aether_regfile (
     input  logic [63:0] w1_data_i
 );
     // Two single-write-port banks -> infer cleanly into Xilinx Distributed LUTRAM
+    // Teaching Note (CRITICAL FPGA SYNTHESIS RULE!):
+    // Real Xilinx LUTRAM (RAM32M/RAM64M8) and BRAM36 primitives DO NOT have an
+    // async reset port for memory contents! Putting `if (!rst_n) bank[i] <= 0;`
+    // forces synthesis to blow up the array into thousands of FFs + muxes.
+    // Instead, keep the RAM write process reset-free (with `initial` for sim)
+    // and reset ONLY the 32-bit `lvt_q` flip-flop vector!
     (* ram_style = "distributed" *) logic [63:0] bank0 [0:31];
     (* ram_style = "distributed" *) logic [63:0] bank1 [0:31];
 
     // Live Value Table: lvt_q[r] == 0 => bank0 is latest; 1 => bank1 is latest
     logic [31:0] lvt_q;
 
+    initial begin
+        for (int i = 0; i < 32; i++) begin
+            bank0[i] = 64'd0;
+            bank1[i] = 64'd0;
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (w0_en_i && (w0_addr_i != 5'd0)) begin
+            bank0[w0_addr_i] <= w0_data_i;
+        end
+        if (w1_en_i && (w1_addr_i != 5'd0)) begin
+            bank1[w1_addr_i] <= w1_data_i;
+        end
+    end
+
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             lvt_q <= 32'b0;
-            for (int i = 0; i < 32; i++) begin
-                bank0[i] <= 64'd0;
-                bank1[i] <= 64'd0;
-            end
         end else begin
-            if (w0_en_i && (w0_addr_i != 5'd0)) begin
-                bank0[w0_addr_i] <= w0_data_i;
-            end
-            if (w1_en_i && (w1_addr_i != 5'd0)) begin
-                bank1[w1_addr_i] <= w1_data_i;
-            end
             // Update LVT: if both write same reg in same cycle, younger (Port 1) wins
             if (w0_en_i && (w0_addr_i != 5'd0) && !(w1_en_i && (w1_addr_i == w0_addr_i))) begin
                 lvt_q[w0_addr_i] <= 1'b0;

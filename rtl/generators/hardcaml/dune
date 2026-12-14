@@ -1,0 +1,3 @@
+(executable
+ (name aether_dse_gen)
+ (libraries base unix hardcaml))
