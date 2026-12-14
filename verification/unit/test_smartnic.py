@@ -199,7 +199,7 @@ async def cocotb_test_smartnic_line_rate_and_net2sched(dut):
     achieved_gbps = 512.0 * 0.390625 * (burst_n / burst_cycles)
     achieved_mpps = 390.625 * (burst_n / burst_cycles)
 
-    # Test 4: Autonomous Hardware TX Reply Framing (0 host CPU cycles)
+    # Test 4: Autonomous Hardware TX Reply Framing + RFC 1071 IPv4 Header Checksum Verification
     dut.tx_reply_valid_i.value = 1
     dut.tx_reply_dst_ip_i.value = 0x0A000002
     dut.tx_reply_dst_port_i.value = 12345
@@ -208,10 +208,107 @@ async def cocotb_test_smartnic_line_rate_and_net2sched(dut):
     await ReadOnly()
     assert int(dut.mac_tx_valid.value) == 1
     tx_word = int(dut.mac_tx_tdata.value)
+    tx_bytes = tx_word.to_bytes(64, "little")
     payload_out = (tx_word >> (42 * 8)) & ((1 << 64) - 1)
     assert payload_out == 0x1122334455667788, f"TX reply payload mismatch: {payload_out:#x}"
+    # Verify generated IPv4 header checksum obeys RFC 1071 (sum over 20B header folds to 0xFFFF -> ~sum == 0)
+    assert ipv4_checksum(tx_bytes[14:34]) == 0, f"TX reply IPv4 checksum invalid: {ipv4_checksum(tx_bytes[14:34]):#x}"
     await RisingEdge(dut.clk)
     dut.tx_reply_valid_i.value = 0
+
+    # Test 5: IPv6 (EtherType 0x86DD) + UDP Wire-Speed Parsing & Malformed IPv6 Drop
+    def build_ipv6_udp_64b(dst_port: int, bad_ver: bool = False) -> int:
+        buf = bytearray(64)
+        buf[0:6] = b"\x02\xAE\x7E\x00\x00\x01"
+        buf[6:12] = b"\xAA\xBB\xCC\xDD\xEE\xFF"
+        struct.pack_into("!H", buf, 12, 0x86DD)
+        buf[14] = 0x50 if bad_ver else 0x60  # IPv6 version = 6
+        buf[20] = 17  # Next Header = UDP
+        buf[21] = 64  # Hop Limit
+        # Src IPv6 (22..37) & Dst IPv6 (38..53)
+        buf[22:38] = bytes.fromhex("20010db8000000000000000000000001")
+        buf[38:54] = bytes.fromhex("20010db8000000000000000000000002")
+        # UDP header at bytes 54..61
+        struct.pack_into("!H", buf, 54, 4444)
+        struct.pack_into("!H", buf, 56, dst_port)
+        struct.pack_into("!H", buf, 58, 10)
+        return int.from_bytes(buf, "little")
+
+    drops_before_v6 = int(dut.stat_drop_pkts_o.value)
+    sched_before_v6 = int(dut.stat_sched_launches_o.value)
+    for frm in (build_ipv6_udp_64b(0xAE00, bad_ver=False), build_ipv6_udp_64b(0xAE00, bad_ver=True)):
+        dut.mac_rx_valid.value = 1
+        dut.mac_rx_tdata.value = frm
+        await RisingEdge(dut.clk)
+    dut.mac_rx_valid.value = 0
+    for _ in range(6):
+        await RisingEdge(dut.clk)
+    await Timer(1, unit="ps")
+    assert int(dut.stat_sched_launches_o.value) == sched_before_v6 + 1, "Valid IPv6 UDP 0xAE00 did not dispatch!"
+    assert int(dut.stat_drop_pkts_o.value) == drops_before_v6 + 1, "Malformed IPv6 packet was not dropped!"
+
+    # Test 6: Hardware RoCEv2 BTH PSN & TCP SEQ Sequence Tracking (in-order vs out-of-order)
+    def build_roce_frame_64b(psn: int) -> int:
+        buf = bytearray(64)
+        buf[0:6] = b"\x02\xAE\x7E\x00\x00\x01"
+        buf[6:12] = b"\xAA\xBB\xCC\xDD\xEE\xFF"
+        struct.pack_into("!H", buf, 12, 0x0800)
+        buf[14] = 0x45
+        struct.pack_into("!H", buf, 16, 50)
+        buf[22] = 64
+        buf[23] = 17  # UDP
+        struct.pack_into("!I", buf, 26, 0x0A000010)
+        struct.pack_into("!I", buf, 30, 0x0A000020)
+        struct.pack_into("!H", buf, 24, ipv4_checksum(bytes(buf[14:34])))
+        struct.pack_into("!H", buf, 34, 50000)
+        struct.pack_into("!H", buf, 36, 4791)  # RoCEv2 well-known UDP port
+        struct.pack_into("!H", buf, 38, 30)
+        # BTH starts at byte 42; PSN is bytes 51..53 (24-bit big-endian)
+        buf[51] = (psn >> 16) & 0xFF
+        buf[52] = (psn >> 8) & 0xFF
+        buf[53] = psn & 0xFF
+        return int.from_bytes(buf, "little")
+
+    def build_tcp_frame_64b(seq: int) -> int:
+        buf = bytearray(64)
+        buf[0:6] = b"\x02\xAE\x7E\x00\x00\x01"
+        buf[6:12] = b"\xAA\xBB\xCC\xDD\xEE\xFF"
+        struct.pack_into("!H", buf, 12, 0x0800)
+        buf[14] = 0x45
+        struct.pack_into("!H", buf, 16, 50)
+        buf[22] = 64
+        buf[23] = 6  # TCP
+        struct.pack_into("!I", buf, 26, 0x0A000030)
+        struct.pack_into("!I", buf, 30, 0x0A000040)
+        struct.pack_into("!H", buf, 24, ipv4_checksum(bytes(buf[14:34])))
+        struct.pack_into("!H", buf, 34, 60000)
+        struct.pack_into("!H", buf, 36, 443)
+        struct.pack_into("!I", buf, 38, seq)  # TCP SEQ
+        return int.from_bytes(buf, "little")
+
+    # Send 3 in-order RoCEv2 (100,101,102), 1 dup/OOO (101), 2 in-order TCP (500,501), 1 OOO TCP (505)
+    for frm in [
+        build_roce_frame_64b(100),
+        build_roce_frame_64b(101),
+        build_roce_frame_64b(102),
+        build_roce_frame_64b(101),  # OOO / duplicate!
+        build_tcp_frame_64b(500),
+        build_tcp_frame_64b(501),
+        build_tcp_frame_64b(505),   # OOO!
+    ]:
+        dut.mac_rx_valid.value = 1
+        dut.mac_rx_tdata.value = frm
+        await RisingEdge(dut.clk)
+    dut.mac_rx_valid.value = 0
+    for _ in range(6):
+        await RisingEdge(dut.clk)
+    await Timer(1, unit="ps")
+    assert int(dut.stat_transport_in_order_o.value) == 5, (
+        f"Expected 5 in-order RoCEv2/TCP pkts, got {int(dut.stat_transport_in_order_o.value)}"
+    )
+    assert int(dut.stat_transport_ooo_o.value) == 2, (
+        f"Expected 2 OOO RoCEv2/TCP pkts, got {int(dut.stat_transport_ooo_o.value)}"
+    )
 
     save_sim_result("smartnic_line_rate_net2sched", {
         "status": "PASS",
@@ -221,7 +318,11 @@ async def cocotb_test_smartnic_line_rate_and_net2sched(dut):
         "burst_cycles": burst_cycles,
         "achieved_gbps_at_390mhz": round(achieved_gbps, 2),
         "achieved_mpps_64b_internal": round(achieved_mpps, 2),
-        "drops_verified": 2,
+        "drops_verified": 3,
+        "tx_rfc1071_ipv4_csum_verified": True,
+        "ipv6_udp_wire_speed_verified": True,
+        "transport_roce_tcp_in_order": int(dut.stat_transport_in_order_o.value),
+        "transport_roce_tcp_ooo_detected": int(dut.stat_transport_ooo_o.value),
         "host_cpu_cycles": 0,
     })
 
@@ -234,6 +335,7 @@ NIC_SOURCES = [
     "rtl/smartnic/aether_flow_classifier.sv",
     "rtl/smartnic/aether_qos_shaper.sv",
     "rtl/smartnic/aether_net2sched.sv",
+    "rtl/smartnic/aether_transport_track.sv",
     "rtl/smartnic/aether_nic_top.sv",
 ]
 

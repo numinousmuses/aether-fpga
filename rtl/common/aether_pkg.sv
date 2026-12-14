@@ -140,6 +140,7 @@ package aether_pkg;
         logic [7:0]   l4_proto;     // 6=TCP, 17=UDP
         logic [11:0]  vlan_id;
         logic         is_ipv4;
+        logic         is_ipv6;
         logic         is_udp;
         logic         is_tcp;
         logic         is_roce;

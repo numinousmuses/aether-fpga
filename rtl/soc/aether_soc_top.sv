@@ -273,9 +273,11 @@ module aether_soc_top
         .stat_rx_pkts_o        (stat_nic_rx_pkts_o),
         .stat_rx_beats_o       (nic_beats),
         .stat_drop_pkts_o      (nic_drops),
-        .stat_sched_launches_o (nic_sched_l),
-        .stat_tx_pkts_o        (stat_nic_tx_pkts_o),
-        .ptp_time_o            (nic_ptp)
+        .stat_sched_launches_o     (nic_sched_l),
+        .stat_tx_pkts_o            (stat_nic_tx_pkts_o),
+        .stat_transport_in_order_o (),
+        .stat_transport_ooo_o      (),
+        .ptp_time_o                (nic_ptp)
     );
 
     // -------------------------------------------------------------------------

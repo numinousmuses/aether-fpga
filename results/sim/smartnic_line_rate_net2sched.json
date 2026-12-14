@@ -6,7 +6,11 @@
   "burst_cycles": 128,
   "achieved_gbps_at_390mhz": 200.0,
   "achieved_mpps_64b_internal": 390.62,
-  "drops_verified": 2,
+  "drops_verified": 3,
+  "tx_rfc1071_ipv4_csum_verified": true,
+  "ipv6_udp_wire_speed_verified": true,
+  "transport_roce_tcp_in_order": 5,
+  "transport_roce_tcp_ooo_detected": 2,
   "host_cpu_cycles": 0,
   "evidence_level": 3
 }

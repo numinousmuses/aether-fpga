@@ -82,6 +82,8 @@ module aether_nic_top
     output logic [63:0] stat_drop_pkts_o,
     output logic [63:0] stat_sched_launches_o,
     output logic [63:0] stat_tx_pkts_o,
+    output logic [63:0] stat_transport_in_order_o,
+    output logic [63:0] stat_transport_ooo_o,
     output logic [63:0] ptp_time_o
 );
     // Stage 1: Cut-through L2/L3/L4 Parser
@@ -192,19 +194,64 @@ module aether_nic_top
     assign dma_rx_tlast_o = c_tlast;
     assign dma_rx_meta_o  = c_meta;
 
+    // Stage 3b: Hardware RoCEv2 BTH PSN / TCP SEQ Connection Sequence Tracker
+    // RoCEv2 BTH (12B) starts right after IPv4+UDP (byte 42): PSN is low 24b at bytes 50..53
+    // TCP SEQ (32b) starts at IPv4+4 (byte 38..41)
+    wire [31:0] roce_psn = {8'd0, c_tdata[51*8 +: 8], c_tdata[52*8 +: 8], c_tdata[53*8 +: 8]};
+    wire [31:0] tcp_seq  = {c_tdata[38*8 +: 8], c_tdata[39*8 +: 8], c_tdata[40*8 +: 8], c_tdata[41*8 +: 8]};
+    logic       transport_ooo;
+
+    aether_transport_track #(.N_FLOWS(16)) u_transport_track (
+        .clk             (clk),
+        .rst_n           (rst_n),
+        .pkt_valid_i     (c_valid && c_ready && c_sof && !act_drop && c_meta.is_ipv4),
+        .is_roce_i       (c_meta.is_roce),
+        .is_tcp_i        (c_meta.is_tcp),
+        .src_ip_i        (c_meta.src_ip),
+        .dst_ip_i        (c_meta.dst_ip),
+        .src_port_i      (c_meta.src_port),
+        .dst_port_i      (c_meta.dst_port),
+        .pkt_seq_i       (c_meta.is_roce ? roce_psn : tcp_seq),
+        .seq_inc_i       (32'd1),
+        .ooo_flag_o      (transport_ooo),
+        .stat_in_order_o (stat_transport_in_order_o),
+        .stat_ooo_o      (stat_transport_ooo_o)
+    );
+
+    // Hardware RFC 1071 IPv4 Header Checksum Generator for Autonomous TX Replies
+    function automatic logic [15:0] calc_reply_ipv4_csum(input logic [31:0] dst_ip);
+        logic [19:0] acc;
+        logic [16:0] f1;
+        logic [15:0] f2;
+        // 16-bit big-endian words of our 20B IPv4 reply header:
+        //   w0=0x4500, w1=0x0032(len=50), w2=0x0000(id), w3=0x4000(DF),
+        //   w4=0x4011(ttl=64,proto=UDP), w5=0x0000(csum),
+        //   w6=0x0A00, w7=0x0001 (src=10.0.0.1), w8=dst_ip[31:16], w9=dst_ip[15:0]
+        acc = 20'h04500 + 20'h00032 + 20'h04000 + 20'h04011 + 20'h00A00 + 20'h00001
+            + {4'd0, dst_ip[31:16]} + {4'd0, dst_ip[15:0]};
+        f1  = {1'b0, acc[15:0]} + {13'd0, acc[19:16]};
+        f2  = f1[15:0] + {15'd0, f1[16]};
+        return ~f2;
+    endfunction
+
     // Autonomous TX Arbiter: prioritizes hardware reply packets, else cut-through forward
     logic [511:0] reply_frame;
     always_comb begin
+        logic [15:0] tx_ip_csum;
+        tx_ip_csum  = calc_reply_ipv4_csum(tx_reply_dst_ip_i);
         reply_frame = 512'd0;
-        // Build minimal 64-byte Ethernet + IPv4 + UDP reply frame in hardware!
+        // Build RFC-compliant 64-byte Ethernet + IPv4 + UDP reply frame in hardware!
         // Dst MAC = AA:BB:CC:DD:EE:FF, Src MAC = 02:AE:7E:00:00:01, EtherType = 0x0800
         reply_frame[0*8  +: 48] = 48'hFF_EE_DD_CC_BB_AA;
         reply_frame[6*8  +: 48] = 48'h01_00_00_7E_AE_02;
         reply_frame[12*8 +: 16] = 16'h00_08; // 0x0800 big-endian
-        // IPv4 header: ver=4, ihl=5, len=50, proto=17(UDP)
+        // IPv4 header: ver=4, ihl=5, len=50, DF, ttl=64, proto=17(UDP), valid RFC 1071 csum
         reply_frame[14*8 +: 8]  = 8'h45;
         reply_frame[16*8 +: 16] = 16'h32_00; // 50 bytes
+        reply_frame[20*8 +: 16] = 16'h00_40; // DF flag (0x4000 BE)
+        reply_frame[22*8 +: 8]  = 8'd64;     // TTL = 64
         reply_frame[23*8 +: 8]  = 8'd17;     // UDP
+        reply_frame[24*8 +: 16] = {tx_ip_csum[7:0], tx_ip_csum[15:8]};
         reply_frame[26*8 +: 32] = 32'h01_00_00_0A; // Src IP 10.0.0.1
         reply_frame[30*8 +: 32] = {tx_reply_dst_ip_i[7:0], tx_reply_dst_ip_i[15:8],
                                    tx_reply_dst_ip_i[23:16], tx_reply_dst_ip_i[31:24]};

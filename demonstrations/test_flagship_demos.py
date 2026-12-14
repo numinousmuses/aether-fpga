@@ -47,6 +47,7 @@ SOC_SOURCES = [
     "rtl/smartnic/aether_flow_classifier.sv",
     "rtl/smartnic/aether_qos_shaper.sv",
     "rtl/smartnic/aether_net2sched.sv",
+    "rtl/smartnic/aether_transport_track.sv",
     "rtl/smartnic/aether_nic_top.sv",
     "rtl/scheduler/aether_dep_matrix.sv",
     "rtl/scheduler/aether_ready_queue.sv",

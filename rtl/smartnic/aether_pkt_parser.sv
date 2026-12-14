@@ -141,6 +141,32 @@ module aether_pkt_parser
                     parsed_meta.dst_port = get_be16(s_tdata, l3_off + 22);
                 end
             end
+        end else if (eth_type == 16'h86DD) begin
+            // IPv6 (40-byte fixed header, RFC 8200: no L3 header checksum!)
+            // Requires 14B Eth + 40B IPv6 + 8B L4 = 62 bytes on single-beat 512b bus
+            ver_ihl = s_tdata[l3_off*8 +: 8];
+            if (has_vlan || !(&s_tkeep[61:0]) || (ver_ihl[7:4] != 4'd6)) begin
+                parsed_meta.malformed = 1'b1;
+            end else begin
+                parsed_meta.is_ipv6  = 1'b1;
+                parsed_meta.csum_ok  = 1'b1;
+                parsed_meta.l4_proto = s_tdata[(l3_off + 6)*8 +: 8]; // IPv6 Next Header
+                // Fold 128-bit IPv6 src/dst addresses into 32-bit flow keys for RSS & classifier
+                parsed_meta.src_ip   = get_be32(s_tdata, l3_off + 8)  ^ get_be32(s_tdata, l3_off + 12) ^
+                                       get_be32(s_tdata, l3_off + 16) ^ get_be32(s_tdata, l3_off + 20);
+                parsed_meta.dst_ip   = get_be32(s_tdata, l3_off + 24) ^ get_be32(s_tdata, l3_off + 28) ^
+                                       get_be32(s_tdata, l3_off + 32) ^ get_be32(s_tdata, l3_off + 36);
+                if (parsed_meta.l4_proto == 8'd17) begin
+                    parsed_meta.is_udp   = 1'b1;
+                    parsed_meta.src_port = get_be16(s_tdata, l3_off + 40);
+                    parsed_meta.dst_port = get_be16(s_tdata, l3_off + 42);
+                    parsed_meta.is_roce  = (parsed_meta.dst_port == 16'd4791);
+                end else if (parsed_meta.l4_proto == 8'd6) begin
+                    parsed_meta.is_tcp   = 1'b1;
+                    parsed_meta.src_port = get_be16(s_tdata, l3_off + 40);
+                    parsed_meta.dst_port = get_be16(s_tdata, l3_off + 42);
+                end
+            end
         end
     end
 
