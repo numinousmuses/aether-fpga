@@ -4,12 +4,12 @@
 
 | Resource | Alveo V80 Capacity | Measured AETHER Soft Shell (L4 `xcup`) | Raw Unallocated Fabric | Realistic Usable Tenant Headroom* |
 |---|---:|---:|---:|---:|
-| LUTs | 2,574,000 | **39,671 (1.54%)** | 98.46% | **~70–80%** |
-| Flip-Flops | 5,148,000 | **27,078 (0.53%)** | 99.47% | **~75–85%** |
-| LUTRAM / BRAM36 | 3,741 BRAM36 | 286 LUTRAM / 0 BRAM36 | > 99% | **~80–85%** |
+| LUTs | 2,574,000 | **37,211 (1.45%)** | 98.55% | **~70–80%** |
+| Flip-Flops | 5,148,000 | **21,098 (0.41%)** | 99.59% | **~75–85%** |
+| LUTRAM / BRAM36 | 3,741 BRAM36 | **380 LUTRAM** / 0 BRAM36 | > 99% | **~80–85%** |
 | DSP58 / DSP48 | 10,848 | **20 (0.18%)** | 99.82% | **~90%+** |
 
-> *\*Critical Physical Design Caveat*: Raw subtraction (`100% - 1.54% = 98.46%`) does **not** equal usable tenant accelerator capacity! On a real AMD Alveo V80, physical deployment must reserve budget for (1) the Versal static I/O shell (HBM2e NoC NMUs/NSUs, 2× 200G DCMAC hard IP glue, CPM5 PCIe Gen5 DMA/P2P bridges), (2) Dynamic Function eXchange (DFX) pblock alignment & SLR crossing channels, and (3) safe routing density ceilings (typically ≤ 75–80% LUT utilization to close 350–400 MHz timing without congestion). Realistic net usable tenant headroom is therefore **~70–80%** of the V80 fabric.
+> *\*Critical Physical Design Caveat*: Raw subtraction (`100% - 1.45% = 98.55%`) does **not** equal usable tenant accelerator capacity! On a real AMD Alveo V80, physical deployment must reserve budget for (1) the Versal static I/O shell (HBM2e NoC NMUs/NSUs, 2× 200G DCMAC hard IP glue, CPM5 PCIe Gen5 DMA/P2P bridges), (2) Dynamic Function eXchange (DFX) pblock alignment & SLR crossing channels, and (3) safe routing density ceilings (typically ≤ 75–80% LUT utilization to close 350–400 MHz timing without congestion). Realistic net usable tenant headroom is therefore **~70–80%** of the V80 fabric.
 
 ## 2. Alveo V80 Board Protocol Adapters (`boards/v80/`)
 

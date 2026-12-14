@@ -57,3 +57,21 @@ Every experiment records **Hypothesis → Measurement → Trade-offs → Decisio
 - **Fix**: Added an autonomous hardware slot reaper (immediate NIC reap + 15-cycle CPU grace window), completion/reuse reply-flag clearing, and a 16-entry `aether_sync_fifo` (`u_rpc_tx_fifo`) in `aether_soc_top.sv`.
 - **Measured Result**: **0 deadlocks, 0 packet loss (409/409), 0 security leaks (425/425 blocked), 1,089 CPU `X_AETHER` loops** over 10,000 cycles.
 - **Decision**: **RETAIN**.
+
+## EXP-009: Closed-Loop Level 5 Post-P&R Optimization (`aether_dep_matrix` & `aether_bpu`) (L4 + L5)
+- **Observation (from real `nextpnr-ecp5` STA)**:
+  1. `aether_dep_matrix` (`N=16`) closed at only `43.27 MHz` (`23.11 ns`, 26 LUT4 levels) because the linear `for` priority encoder synthesized into a serial $O(N)$ LUT chain.
+  2. `aether_bpu` exploded into `7,761 LUT4` and `6,216 FFs` (`76.89 MHz`) because async reset loops blocked distributed RAM inference on the BTB/PHT/RAS arrays.
+- **Fix**:
+  1. Replaced the serial priority loop in `aether_dep_matrix.sv` with carry-chain lowest-free-slot isolation (`free_vec & (~free_vec + 1)`) + 2-level balanced OR-tree + 1-bit `free_oh` match.
+  2. Moved `pht_ram`, `btb_tag_ram`, `btb_tgt_ram`, and `ras_ram` in `aether_bpu.sv` to reset-free `(* ram_style = "distributed" *)` arrays, keeping async reset strictly on `btb_valid_q` / `ghr_q` / `ras_sp_q`.
+- **Measured Result (L5 `nextpnr-ecp5` + L4 `xcup`)**:
+  - `aether_dep_matrix` (`N=16`): **`43.27 → 77.66 MHz (+79.5% Fmax)`**, critical path **`23.11 ns (26 lvls) → 12.88 ns (12 lvls)`**, `dep_matrix.sby` k-induction **PASS**.
+  - `aether_bpu`: **`76.89 → 113.29 MHz (+47.3% Fmax)`**, **`7,761 → 1,872 LUT4 (-75.9%)`**, **`6,216 → 72 FFs (-98.8%)`**.
+  - `Aether-RV64` (`xcup` L4, even after adding RV64C!): **`14,571 → 11,785 LUTs (-19.1%)`**, **`10,587 → 4,461 FFs (-57.9%)`**, **`40 → 130 LUTRAMs`**.
+- **Decision**: **RETAIN**.
+
+## EXP-010: Native RV64C (`Zca`) Code-Density & Mixed-Width Dual-Issue Evaluation (L3 + L4)
+- **Hypothesis**: Adding dual combinational 16-bit RVC expanders (`aether_rvc_decoder.sv`) with mixed-width 16b/32b dual-issue cuts real Rust binary size by >25% for <1k LUTs.
+- **Measured Result**: Compiling a CoreMark-style Rust kernel (CRC-16 + 4-state FSM + 4×4 Matrix MAC) with `rustc --target riscv64imac-unknown-none-elf -C opt-level=2` shrank `.text.entry` from `1,308 B → 960 B` (**-26.61%**, 174 RVC + 153 RV32) and executed **1,512 bit-exact commits (`1.029 IPC`, 325 dual-issue cycles, 0 mismatches)** for only **+981 LUTs / +18 FFs** on `xcup`.
+- **Decision**: **RETAIN**.

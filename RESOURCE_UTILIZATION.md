@@ -11,9 +11,9 @@
 
 | Module | Top Entity | LUTs | FFs | CARRY8 | LUTRAM | DSP48E2 | % of V80 LUTs | Notes |
 |---|---|---:|---:|---:|---:|---:|---:|---|
-| **Subsystem A: CPU (Dual-Issue)** | `aether_cpu_top (DUAL=1)` | 14,571 | 10,587 | 525 | **40** | **16** | 0.566% | LVT 4R2W LUTRAM RF |
-| *Subsystem A: CPU (1-Wide DSE ref)* | *`aether_cpu_top (DUAL=0)`* | *12,974* | *10,523* | *465* | *20* | *16* | *0.504%* | *Baseline for EXP-002* |
-| **Subsystem B: SmartNIC (200G)** | `aether_nic_top` | 2,760 | 3,354 | 195 | 0 | 0 | 0.107% | 512b cut-through + Net2Sched |
+| **Subsystem A: CPU (Dual-Issue RV64IMAC)** | `aether_cpu_top (DUAL=1)` | **11,785** | **4,461** | 563 | **130** | **16** | 0.458% | RV64C + LVT RF + LUTRAM BPU (-57.9% FFs!) |
+| *Subsystem A: CPU (1-Wide DSE ref)* | *`aether_cpu_top (DUAL=0)`* | *12,974* | *10,523* | *465* | *20* | *16* | *0.504%* | *Pre-BPU-opt baseline for EXP-002* |
+| **Subsystem B: SmartNIC (200G)** | `aether_nic_top` | **3,086** | **3,500** | 245 | **4** | 0 | 0.120% | IPv4/IPv6 + RFC1071 TX csum + RoCEv2/TCP tracker |
 | **Subsystem C: Task Scheduler** | `aether_sched_top` | **11,238** | **2,089** | 482 | **114** | 0 | 0.437% | **-75.2% LUTs** (down from 45,287 via EXP-006) |
 | **Subsystem D: Fabric Hypervisor** | `aether_hyp_top` | 1,672 | 2,119 | 65 | 0 | 0 | 0.065% | 4 vFPGA slots, 16 tenants |
 | **Subsystem E: Comp. Storage** | `aether_store_top` | **2,018** | **1,820** | 191 | **132** | 0 | 0.078% | **-71.1% LUTs / -82.3% FFs** (EXP-007) |
@@ -21,9 +21,9 @@
 | **Accelerator: AI Vector MAC** | `aether_vec_mac` | 242 | 189 | 36 | 0 | **4** | 0.009% | 4× DSP48E2 MAC |
 | **Accelerator: Crypto ARX Hash** | `aether_crypto_hash` | 199 | 142 | 17 | 0 | 0 | 0.008% | ARX digest engine |
 | **Accelerator: Financial Tick** | `aether_orderbook_exec` | 284 | 624 | 3 | 0 | 0 | 0.011% | 16-sym limit order book |
-| **TOTAL AETHER SOFT SHELL** | **All 6 Subsystems + 3 Accels** | **39,671** | **27,078** | **1,588** | **286** | **20** | **1.541%** | **-49.6% LUTs vs initial 78,696** |
+| **TOTAL AETHER SOFT SHELL** | **All 6 Subsystems + 3 Accels** | **37,211** | **21,098** | **1,676** | **380** | **20** | **1.446%** | **-52.7% LUTs / -51.1% FFs vs initial 78,696** |
 
-> **Honest Usable-Fabric Caveat**: `1.541%` soft-shell LUT usage does **not** mean `98.459%` of an Alveo V80 is usable by tenant accelerators. After subtracting the Versal static I/O shell (HBM2e NoC NMUs/NSUs, 2× 200G DCMAC hard IP glue, CPM5 PCIe Gen5 bridges), SLR/DFX pblock floorplanning overhead, and ≤ 75–80% routable density limits for 350–400 MHz timing closure, realistic net usable tenant fabric headroom is **~70–80%**.
+> **Honest Usable-Fabric Caveat**: `1.446%` soft-shell LUT usage does **not** mean `98.554%` of an Alveo V80 is usable by tenant accelerators. After subtracting the Versal static I/O shell (HBM2e NoC NMUs/NSUs, 2× 200G DCMAC hard IP glue, CPM5 PCIe Gen5 bridges), SLR/DFX pblock floorplanning overhead, and ≤ 75–80% routable density limits for 350–400 MHz timing closure, realistic net usable tenant fabric headroom is **~70–80%**.
 
 ---
 
@@ -51,14 +51,14 @@ Measured via `synthesis/scripts/pnr_ecp5.py` (`LFE5U-85F-8BG381C`, `--router rou
 |---|---|---:|---:|---:|---:|---:|---|
 | Common | `aether_skid_buf` | **389.86 MHz** | 2.565 ns | 1 | 72 | 130 | Zero-overhead timing cut |
 | D: Hypervisor | `aether_pr_decoupler` | **215.84 MHz** | 4.633 ns | 6 | 143 | 88 | Fast DPR boundary clamp |
-| B: SmartNIC | `aether_pkt_parser` (512b) | **201.86 MHz** | 4.954 ns | 3 | 1,249 | 703 | 3-lvl 512b parser (>103 Gbps on 40nm!) |
+| B: SmartNIC | `aether_pkt_parser` (512b IPv4+IPv6) | **185.63 MHz** | 5.387 ns | 3 | 1,547 | 704 | 3-lvl 512b dual-stack IPv4/IPv6 parser |
 | Accel: Crypto | `aether_crypto_hash` | **194.02 MHz** | 5.154 ns | 3 | 271 | 142 | Clean 3-lvl ARX |
 | E: Storage | `aether_sql_filter` (512b) | **190.19 MHz** | 5.258 ns | 3 | 2,778 | 842 | 3-lvl 8-lane inline SQL predicate |
 | Accel: FinTick | `aether_orderbook_exec` | **139.90 MHz** | 7.148 ns | 33 | 632 | 624 | 1-cycle 16-sym limit compare |
 | F: MMU | `aether_tlb` (16-ent Sv39) | **138.58 MHz** | 7.216 ns | 10 | 3,407 | 1,316 | Full 4K/2M/1G + `pd_id` CAM |
+| A: CPU | `aether_bpu` (LUTRAM BTB/PHT) | **113.29 MHz** | 8.827 ns | 7 | **1,872** | **72** | **Closed-loop EXP-009: +47.3% Fmax, -75.9% LUT4, -98.8% FFs** |
 | Common | `aether_qos_arbiter` | **90.34 MHz** | 11.069 ns | 14 | 248 | 18 | 4-way WDRR |
 | D: Hypervisor | `aether_hyp_firewall` | **89.83 MHz** | 11.132 ns | 10 | 4,300 | 1,765 | 16-tenant 40b range + quota check |
-| A: CPU | `aether_bpu` (GShare+BTB) | **76.89 MHz** | 13.005 ns | 8 | 7,761 | 6,216 | Map BTB to BRAM on V80 |
-| C: Scheduler | `aether_dep_matrix` (`N=16`) | **43.27 MHz** | 23.110 ns | 26 | 3,521 | 672 | **Real P&R finding**: add 1 pipe stage before LUTRAM read to ~2× Fmax |
+| C: Scheduler | `aether_dep_matrix` (`N=16`) | **77.66 MHz** | 12.877 ns | 12 | 3,528 | 672 | **Closed-loop EXP-009: +79.5% Fmax (43.3 → 77.7 MHz), 26 → 12 lvls** |
 
 *(Full `aether_cpu_top` exceeded the 150s single-core `nextpnr-ecp5` cap on 40nm ECP5 due to its 53 MB netlist; full-CPU/full-SoC Versal VP1552 closure requires Vivado via `boards/v80/build_v80.tcl`.)*

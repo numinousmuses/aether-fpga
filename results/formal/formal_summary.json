@@ -5,42 +5,42 @@
     {
       "job": "formal/common/credit_link.sby",
       "status": "PASS",
-      "elapsed_s": 1.0
+      "elapsed_s": 1.39
     },
     {
       "job": "formal/common/qos_arbiter.sby",
       "status": "PASS",
-      "elapsed_s": 1.59
+      "elapsed_s": 2.32
     },
     {
       "job": "formal/common/skid_buf.sby",
       "status": "PASS",
-      "elapsed_s": 0.96
+      "elapsed_s": 2.15
     },
     {
       "job": "formal/common/sync_fifo.sby",
       "status": "PASS",
-      "elapsed_s": 2.5
+      "elapsed_s": 4.35
     },
     {
       "job": "formal/hypervisor/hyp_firewall.sby",
       "status": "PASS",
-      "elapsed_s": 2.28
+      "elapsed_s": 3.43
     },
     {
       "job": "formal/hypervisor/pr_decoupler.sby",
       "status": "PASS",
-      "elapsed_s": 1.13
+      "elapsed_s": 1.99
     },
     {
       "job": "formal/memory/tlb_inval.sby",
       "status": "PASS",
-      "elapsed_s": 3.06
+      "elapsed_s": 6.12
     },
     {
       "job": "formal/scheduler/dep_matrix.sby",
       "status": "PASS",
-      "elapsed_s": 67.67
+      "elapsed_s": 173.78
     }
   ]
 }

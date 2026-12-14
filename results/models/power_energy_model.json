@@ -7,21 +7,21 @@
     "mw_per_mhz_per_klutram": 0.08,
     "mw_per_mhz_per_dsp": 0.04
   },
-  "aether_soft_shell_dynamic_w": 1.1291,
+  "aether_soft_shell_dynamic_w": 1.154,
   "per_subsystem_dynamic_w": {
     "subsystem_a_cpu_dual_issue": {
-      "luts": 10804,
-      "ffs": 4443,
+      "luts": 11785,
+      "ffs": 4461,
       "lutram": 130,
       "dsp48e2": 16,
-      "est_dynamic_power_w_at_400mhz": 0.4866
+      "est_dynamic_power_w_at_400mhz": 0.5044
     },
     "subsystem_b_smartnic": {
-      "luts": 2760,
-      "ffs": 3354,
-      "lutram": 0,
+      "luts": 3086,
+      "ffs": 3500,
+      "lutram": 4,
       "dsp48e2": 0,
-      "est_dynamic_power_w_at_400mhz": 0.0738
+      "est_dynamic_power_w_at_400mhz": 0.0809
     },
     "subsystem_c_scheduler": {
       "luts": 11238,
@@ -79,9 +79,9 @@
     "hbm2e_32gb_active_w": 16.5,
     "cpm5_pcie_gen5_nvme_p2p_w": 4.5
   },
-  "total_estimated_v80_platform_w": 48.13,
+  "total_estimated_v80_platform_w": 48.15,
   "energy_efficiency_comparison": {
-    "aether_200mpps_nj_per_autonomous_rpc": 240.65,
+    "aether_200mpps_nj_per_autonomous_rpc": 240.75,
     "conventional_220w_host_15mpps_nj_per_rpc": 14666.67,
     "estimated_energy_reduction_factor": 60.9
   }

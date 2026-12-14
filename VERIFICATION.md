@@ -26,7 +26,8 @@ Source: [results/formal/formal_summary.json](results/formal/formal_summary.json)
 - **Verified Suites** (`results/sim/cpu_*.json`):
   1. `cocotb_test_rv64ima_architectural_compliance`: **64/64 commits bit-exact** across RV64I, RV64M, RV64A (LR/SC/AMO), Zicsr, and M-mode `ECALL`/`MRET` trap handling — **PASS**.
   2. `cocotb_test_rv64_5000_insn_differential_fuzz`: **4,885 randomized RV64I/M/Load/Store/Branch commits**, **1,382 dual-issue cycles**, **0 mismatches** — **PASS**.
-  3. `cocotb_test_real_rust_compiled_rv64_binary`: Real `#![no_std]` Rust program compiled with `rustc --target riscv64imac-unknown-none-elf -C target-feature=-c,-zca -C opt-level=2` (`fib(12)=144` + multiplicative checksum `850137`): **115 dynamic commits in 77 cycles (1.494 IPC)**, **38 dual-issue cycles**, **0 mismatches** — **PASS**.
+  3. `cocotb_test_real_rust_compiled_rv64_binary`: Real `#![no_std]` Rust program compiled with `rustc --target riscv64imac-unknown-none-elf -C target-feature=-c,-zca -C opt-level=2` (`fib(12)=144` + checksum `850137`): **115 dynamic commits in 77 cycles (1.494 IPC)**, **38 dual-issue cycles**, **0 mismatches** — **PASS**.
+  4. `cocotb_test_rv64imac_compressed_coremark_style_bench`: Native compressed `rustc --target riscv64imac-unknown-none-elf -C opt-level=2` (16-bit `C/Zca` enabled!) CoreMark-style workload (CRC-16 + 4-state FSM + 4×4 Matrix MAC): **-26.61% code-size reduction** (`1,308 → 960 B`, 174 RVC + 153 RV32), **1,512 dynamic commits verified bit-exact (0 mismatches)**, **325 mixed-width dual-issue cycles (`1.029 IPC`)** — **PASS**.
 
 ## 4. Board Protocol Bridges, Live Runtime DPR & 10,000-Cycle SoC Stress Suite
 - **Alveo V80 Bridges & Live DPR** (`verification/unit/test_v80_bridges_and_dpr.py`):

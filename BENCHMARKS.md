@@ -13,9 +13,9 @@ All metrics strictly declare their **Measurement Evidence Level**:
 
 | Subsystem | Measured Metric (L3 RTL Sim) | Xilinx `xcup` Area (L4) | Real ECP5-85F Routed Fmax (L5) | Steady-State Host CPU Cycles | Primary Competitor Context |
 |---|---|---:|---:|---:|---|
-| **A: Aether-RV64** (`DUAL_ISSUE=1`) | **1.668 IPC** kernel (+66.8% vs scalar); **1.494 IPC** real `rustc` RV64 ELF; **4,885-insn** diff fuzz 0 mismatches; 1-cyc `X_AETHER` | **14,571 LUT**, 10,587 FF, 40 LUTRAM, 16 DSP | `aether_bpu`: **76.9 MHz** | N/A (is local CPU) | FROST (`24581ed6`): 2-wide OoO RV64GCBV, 5.57 CM/MHz; BOOM: ~62k LUTs |
-| **B: Aether-NIC** | **200.0 Gbps** zero-bubble 64B burst; **3 cyc (7.68 ns @ 390.6 MHz)** `Net2Sched`; async dual-clock DCMAC CDC verified | **2,760 LUT**, 3,354 FF, 195 CARRY8 | `pkt_parser` (512b): **201.9 MHz** (3 lvls) | **0** | Corundum (`1ca0151b`): `rx_hash` (1,768) + `rx_checksum` (411) = **2,179 LUT** vs Aether parser+classifier **1,359 LUT** (same L4 flow) |
-| **C: Aether-Sched** | **1 cyc (2.5 ns)** ready dispatch; **3 cyc (7.5 ns)** null launch-and-return; 6 parallel lanes (**2.4 Gdec/s** @ 400 MHz) | **11,238 LUT**, 2,089 FF, **114 LUTRAM** (-75.2% opt!) | `dep_matrix` (`N=16`): **43.3 MHz** (26 lvls) | **0** | Host C++23 lock-free SPSC (L6): **125 ns p50 / 250 ns p99**; OS condvar (L6): **3.96 µs p50 / 37.4 µs p99** (before PCIe!) |
+| **A: Aether-RV64** (`DUAL_ISSUE=1`, RV64IMAC) | **1.668 IPC** ALU kernel; **1.029 IPC** native `rustc` RVC CoreMark-style (-26.6% code size, 1,512 commits); **4,885-insn** diff fuzz 0 mismatches | **11,785 LUT**, **4,461 FF**, **130 LUTRAM**, 16 DSP | `aether_bpu`: **113.3 MHz** (-98.8% FF) | N/A (is local CPU) | FROST (`24581ed6`): 2-wide OoO RV64GCBV, 5.57 CM/MHz; BOOM: ~62k LUTs |
+| **B: Aether-NIC** | **200.0 Gbps** zero-bubble 64B burst; **3 cyc (7.68 ns)** `Net2Sched`; IPv6 + RFC 1071 TX csum + RoCEv2/TCP tracker + async DCMAC CDC | **3,086 LUT**, 3,500 FF, 245 CARRY8, 4 LUTRAM | `pkt_parser` (IPv4+IPv6): **185.6 MHz** (3 lvls) | **0** | Corundum (`1ca0151b`): `rx_hash` (1,768) + `rx_checksum` (411) = **2,179 LUT** vs Aether parser+classifier **1,359 LUT** (same L4 flow) |
+| **C: Aether-Sched** | **1 cyc (2.5 ns)** ready dispatch; **3 cyc (7.5 ns)** null launch-and-return; 6 parallel lanes (**2.4 Gdec/s** @ 400 MHz) | **11,238 LUT**, 2,089 FF, **114 LUTRAM** (-75.2% opt!) | `dep_matrix` (`N=16`): **77.7 MHz** (+79.5% opt!) | **0** | Host C++23 lock-free SPSC (L6): **125 ns p50 / 250 ns p99**; OS condvar (L6): **3.96 µs p50 / 37.4 µs p99** (before PCIe!) |
 | **D: Aether-Hyp** | **0 cyc** authorized overhead; **425/425** attacks blocked in 1 cyc; live DPR persona swap + in-flight drain + secret scrub | **1,672 LUT**, 2,119 FF, 65 CARRY8 | `pr_decoupler`: **215.8 MHz**; `firewall`: **89.8 MHz** | **0** | Coyote v2 (`4f140fcf`): host-managed vFPGA shell; AETHER adds formally proven unforgeable `pd_id` + firewall + DPR zeroize |
 | **E: Aether-Store** | **1 cyc (2.5 ns)** NVMe SQE build (vs 41-cyc modeled SSD media); **25.6 GB/s** 512b SQL filter (**17.96×** reduction); PCIe P2P bridge verified | **2,018 LUT**, 1,820 FF, **132 LUTRAM** (-71.1% opt!) | `sql_filter` (512b): **190.2 MHz** (3 lvls) | **0** | SPDK / Linux NVMe / `io_uring`: moves 100% of raw rows across PCIe + host DRAM |
 | **F: Aether-MMU** | **1 cyc (2.5 ns)** TLB hit across **4 parallel lanes** (**1.6 Gtrans/s**); 8-cyc 4K / 6-cyc 2M PTW; zero-stale `IOTINVAL_PD`; AXI4 HBM bridge verified | **6,687 LUT**, 6,154 FF, 74 CARRY8 | `aether_tlb` (16-ent): **138.6 MHz** | **0** | `riscv-iommu-zero` (`18ad30a7`) `iotlb`: **1,192 LUT** vs Aether `tlb` **1,605 LUT** (same L4 flow; +`pd_id` + `IOTINVAL_PD`) |
@@ -54,9 +54,9 @@ Source: [results/sim/flagship_demos_a_to_g.json](results/sim/flagship_demos_a_to
 ## 4. Analytical Power & Energy Efficiency Model (L1/L4 Evidence — NOT L6 Wattmeter)
 
 Source: [results/models/power_energy_model.json](results/models/power_energy_model.json) (`benchmarks/models/aether_power_model.py`, 7nm Versal XPE-class switching coefficients applied to measured L4 `xcup` cell counts):
-- **AETHER Soft Platform Shell Dynamic Power @ 400 MHz** (all 6 subsystems + 3 accelerators = 39,671 LUTs, 27,078 FFs, 286 LUTRAMs, 20 DSPs): **1.24 W**
+- **AETHER Soft Platform Shell Dynamic Power @ 400 MHz** (all 6 subsystems + 3 accelerators = 37,211 LUTs, 21,098 FFs, 380 LUTRAMs, 20 DSPs): **1.15 W**
 - **Fixed Alveo V80 Hard IP & Static Budget** (VP1552 leakage 14.0 W + 200G DCMAC 12.0 W + 32 GB HBM2e 16.5 W + CPM5 PCIe Gen5 4.5 W): **47.00 W**
-- **Total Estimated Alveo V80 Platform Power**: **48.24 W** → **241.2 nJ / autonomous RPC** at 200 Mpps vs **14,666.7 nJ / RPC** for a 220 W conventional host+DPDK server (~**60.8×** energy reduction).
+- **Total Estimated Alveo V80 Platform Power**: **48.15 W** → **240.8 nJ / autonomous RPC** at 200 Mpps vs **14,666.7 nJ / RPC** for a 220 W conventional host+DPDK server (~**60.9×** energy reduction).
 
 ---
 
