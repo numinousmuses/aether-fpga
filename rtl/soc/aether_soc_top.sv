@@ -293,6 +293,70 @@ module aether_soc_top
     assign sub_desc_arr[1] = nic_sub_desc;
     assign sub_desc_arr[2] = '0;
 
+    // Autonomous Hardware Slot Reaper:
+    // - Fire-and-forget NIC tasks are reaped immediately after completion broadcast
+    //   so the 32-slot table sustains infinite wire-rate traffic without exhaustion.
+    // - CPU X_AETHER tasks retain their done_bitmap bit for a 15-cycle grace window
+    //   so dependent child submissions and AETHER_WAIT observe completion cleanly,
+    //   then auto-reap to prevent slot exhaustion in long-running loops.
+    logic [31:0] task_is_nic_q;
+    logic [31:0] cpu_done_q;
+    logic [3:0]  cpu_grace_q [0:31];
+    logic [31:0] reap_pending_q;
+    logic        sched_reap_valid;
+    task_id_t    sched_reap_id;
+
+    always_comb begin
+        sched_reap_valid = 1'b0;
+        sched_reap_id    = '0;
+        for (int i = 0; i < 32; i++) begin
+            if (!sched_reap_valid && reap_pending_q[i]) begin
+                sched_reap_valid = 1'b1;
+                sched_reap_id    = i[4:0];
+            end
+        end
+    end
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            task_is_nic_q  <= 32'd0;
+            cpu_done_q     <= 32'd0;
+            reap_pending_q <= 32'd0;
+            for (int i = 0; i < 32; i++) cpu_grace_q[i] <= 4'd0;
+        end else begin
+            if (sched_reap_valid) begin
+                reap_pending_q[sched_reap_id] <= 1'b0;
+            end
+            for (int i = 0; i < 32; i++) begin
+                if (cpu_done_q[i]) begin
+                    if (cpu_grace_q[i] == 4'd0) begin
+                        cpu_done_q[i]     <= 1'b0;
+                        reap_pending_q[i] <= 1'b1;
+                    end else begin
+                        cpu_grace_q[i] <= cpu_grace_q[i] - 4'd1;
+                    end
+                end
+            end
+            if (sched_bcast_valid) begin
+                if (task_is_nic_q[sched_bcast.task_id]) begin
+                    reap_pending_q[sched_bcast.task_id] <= 1'b1;
+                end else begin
+                    cpu_done_q[sched_bcast.task_id]  <= 1'b1;
+                    cpu_grace_q[sched_bcast.task_id] <= 4'd15;
+                end
+            end
+            if (cpu_sub_valid && cpu_sub_ready) begin
+                task_is_nic_q[sched_alloc_id]  <= 1'b0;
+                cpu_done_q[sched_alloc_id]     <= 1'b0;
+                reap_pending_q[sched_alloc_id] <= 1'b0;
+            end else if (nic_sub_valid && nic_sub_ready) begin
+                task_is_nic_q[sched_alloc_id]  <= 1'b1;
+                cpu_done_q[sched_alloc_id]     <= 1'b0;
+                reap_pending_q[sched_alloc_id] <= 1'b0;
+            end
+        end
+    end
+
     aether_sched_top #(.N_TASKS(32)) u_sched (
         .clk                (clk),
         .rst_n              (rst_n),
@@ -302,8 +366,8 @@ module aether_soc_top
         .sub_alloc_id_o     (sched_alloc_id),
         .cancel_valid_i     (1'b0),
         .cancel_id_i        (5'd0),
-        .reap_valid_i       (1'b0),
-        .reap_id_i          (5'd0),
+        .reap_valid_i       (sched_reap_valid),
+        .reap_id_i          (sched_reap_id),
         .eng_disp_valid_o   (eng_disp_valid),
         .eng_disp_ready_i   (eng_disp_ready),
         .eng_disp_id_o      (eng_disp_id),
@@ -497,7 +561,7 @@ module aether_soc_top
     );
 
     // -------------------------------------------------------------------------
-    // Autonomous NIC TX Reply Multiplexer:
+    // Autonomous NIC TX Reply Multiplexer (with Backpressure-Safe RPC TX FIFO):
     // Priority: Fin Tick-to-Trade > Storage SQL Reply > AI/Crypto RPC Auto-Reply
     // -------------------------------------------------------------------------
     // Track reply endpoint for network-originated AI/Crypto RPC tasks
@@ -512,22 +576,47 @@ module aether_soc_top
                 rpc_port_q[i]       <= 16'd0;
                 rpc_want_reply_q[i] <= 1'b0;
             end
-        end else if (nic_sub_valid && nic_sub_ready) begin
-            rpc_ip_q[sched_alloc_id]         <= nic_sub_desc.dst_va[47:16];
-            rpc_port_q[sched_alloc_id]       <= nic_sub_desc.dst_va[15:0];
-            rpc_want_reply_q[sched_alloc_id] <= (nic_sub_desc.engine == ENG_AI_VEC ||
-                                                 nic_sub_desc.engine == ENG_CRYPTO);
+        end else begin
+            // Always clear reply flag on completion so recycled slots never leak replies
+            if (sched_bcast_valid) begin
+                rpc_want_reply_q[sched_bcast.task_id] <= 1'b0;
+            end
+            if (cpu_sub_valid && cpu_sub_ready) begin
+                rpc_want_reply_q[sched_alloc_id] <= 1'b0;
+            end else if (nic_sub_valid && nic_sub_ready) begin
+                rpc_ip_q[sched_alloc_id]         <= nic_sub_desc.dst_va[47:16];
+                rpc_port_q[sched_alloc_id]       <= nic_sub_desc.dst_va[15:0];
+                rpc_want_reply_q[sched_alloc_id] <= (nic_sub_desc.engine == ENG_AI_VEC ||
+                                                     nic_sub_desc.engine == ENG_CRYPTO);
+            end
         end
     end
 
-    wire rpc_tx_v = sched_bcast_valid && rpc_want_reply_q[sched_bcast.task_id];
+    wire rpc_tx_push = sched_bcast_valid && rpc_want_reply_q[sched_bcast.task_id];
+    logic         rpc_fifo_in_ready, rpc_fifo_out_valid, rpc_fifo_out_ready;
+    logic [115:0] rpc_fifo_out_word;
+    logic [4:0]   rpc_fifo_cnt;
+
+    aether_sync_fifo #(.DATA_W(116), .DEPTH(16)) u_rpc_tx_fifo (
+        .clk      (clk),
+        .rst_n    (rst_n),
+        .wr_valid (rpc_tx_push),
+        .wr_ready (rpc_fifo_in_ready),
+        .wr_data  ({rpc_ip_q[sched_bcast.task_id], rpc_port_q[sched_bcast.task_id],
+                    sched_bcast.result, sched_bcast.pd_id}),
+        .rd_valid (rpc_fifo_out_valid),
+        .rd_ready (rpc_fifo_out_ready),
+        .rd_data  (rpc_fifo_out_word),
+        .count    (rpc_fifo_cnt)
+    );
 
     // Lane 3 (ENG_NET) explicit network transmit tasks
     assign eng_disp_ready[3] = 1'b1;
     assign eng_done_valid[3] = 1'b0;
     assign eng_done[3]       = '0;
 
-    assign fin_tx_ready = nic_tx_reply_ready;
+    assign fin_tx_ready       = nic_tx_reply_ready;
+    assign rpc_fifo_out_ready = nic_tx_reply_ready && !fin_tx_valid && !stor_tx_q;
     always_comb begin
         if (fin_tx_valid) begin
             nic_tx_reply_valid   = 1'b1;
@@ -541,12 +630,12 @@ module aether_soc_top
             nic_tx_reply_port    = stor_reply_port_q;
             nic_tx_reply_payload = stat_sql_rows_matched_o;
             nic_tx_reply_pd      = stor_task_pd_q;
-        end else if (rpc_tx_v) begin
+        end else if (rpc_fifo_out_valid) begin
             nic_tx_reply_valid   = 1'b1;
-            nic_tx_reply_ip      = rpc_ip_q[sched_bcast.task_id];
-            nic_tx_reply_port    = rpc_port_q[sched_bcast.task_id];
-            nic_tx_reply_payload = sched_bcast.result;
-            nic_tx_reply_pd      = sched_bcast.pd_id;
+            nic_tx_reply_ip      = rpc_fifo_out_word[115:84];
+            nic_tx_reply_port    = rpc_fifo_out_word[83:68];
+            nic_tx_reply_payload = rpc_fifo_out_word[67:4];
+            nic_tx_reply_pd      = rpc_fifo_out_word[3:0];
         end else begin
             nic_tx_reply_valid   = 1'b0;
             nic_tx_reply_ip      = 32'd0;
