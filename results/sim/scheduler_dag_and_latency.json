@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "ready_dispatch_cycles": 1,
+  "ready_dispatch_ns_at_400mhz": 2.5,
+  "null_launch_return_cycles": 3,
+  "null_launch_return_ns_at_400mhz": 7.5,
+  "dep_wakeup_cycles": 1,
+  "peak_parallel_lanes_verified": 6,
+  "peak_gdec_per_s_at_400mhz": 2.4,
+  "diamond_dag_verified": true,
+  "edf_priority_verified": true,
+  "evidence_level": 3
+}

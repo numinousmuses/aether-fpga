@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 12
+
+[engines]
+smtbmc z3
+
+[script]
+plugin -i slang
+read_slang -DFORMAL --top aether_dep_matrix -G N_TASKS=8 aether_pkg.sv aether_dep_matrix.sv
+prep -top aether_dep_matrix
+
+[files]
+../../rtl/common/aether_pkg.sv
+../../rtl/scheduler/aether_dep_matrix.sv
