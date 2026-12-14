@@ -1,0 +1,110 @@
+{
+  "pinned_at_utc": "2026-12-14T18:36:54.739437+00:00",
+  "competitors": {
+    "cpu": {
+      "frost": {
+        "url": "https://github.com/twosigma/frost.git",
+        "head_sha": "24581ed6e4a4ea73a6600b6b8ffbebb956d8d15d",
+        "status": "pinned"
+      },
+      "riscv-boom": {
+        "url": "https://github.com/riscv-boom/riscv-boom.git",
+        "head_sha": "53cf7ac2fff66e1e658fca1d40b783e6c45704ba",
+        "status": "pinned"
+      },
+      "cva6": {
+        "url": "https://github.com/openhwgroup/cva6.git",
+        "head_sha": "0087380f62ea16ae0c8959fa947fea63e5195b1d",
+        "status": "pinned"
+      },
+      "VexiiRiscv": {
+        "url": "https://github.com/SpinalHDL/VexiiRiscv.git",
+        "head_sha": "2fd8f740439b9e018c5292ba7f2ab4ff98a0f9ce",
+        "status": "pinned"
+      },
+      "XiangShan": {
+        "url": "https://github.com/OpenXiangShan/XiangShan.git",
+        "head_sha": "6053167b3e76004d7ebf69cdce7eca906e0e73e0",
+        "status": "pinned"
+      }
+    },
+    "networking": {
+      "corundum": {
+        "url": "https://github.com/corundum/corundum.git",
+        "head_sha": "1ca0151b97af85aa5dd306d74b6bcec65904d2ce",
+        "status": "pinned"
+      },
+      "open-nic": {
+        "url": "https://github.com/Xilinx/open-nic.git",
+        "head_sha": "90027ee3f447e95dd26409594397e57445539d98",
+        "status": "pinned"
+      },
+      "open-nic-shell": {
+        "url": "https://github.com/Xilinx/open-nic-shell.git",
+        "head_sha": "940907fc99fc8d73dbea0028b3a23095a660a42a",
+        "status": "pinned"
+      },
+      "esnet-smartnic-hw": {
+        "url": "https://github.com/esnet/esnet-smartnic-hw.git",
+        "head_sha": "c83a72779ae7a08c06b75a0bc61bd64c3debbbdd",
+        "status": "pinned"
+      },
+      "dpdk": {
+        "url": "https://github.com/DPDK/dpdk.git",
+        "head_sha": "ddb3b0c47d172d951b1b3660e8acd754a6a92eb0",
+        "status": "pinned"
+      }
+    },
+    "virtualization_and_scheduling": {
+      "Coyote": {
+        "url": "https://github.com/fpgasystems/Coyote.git",
+        "head_sha": "4f140fcf340a33335e546e2a35bf8a83e524a987",
+        "status": "pinned"
+      },
+      "amorphos": {
+        "url": "https://github.com/afkhawaja/amorphos.git",
+        "head_sha": "a9b7eee29b6db8ff8a372ccba37cf588abe1b9f4",
+        "status": "pinned"
+      },
+      "microShell": {
+        "url": "https://github.com/TUM-DSE/microShell.git",
+        "head_sha": "7b3602b1dca3fcf1ae3416fc14d14521af4bab34",
+        "status": "pinned"
+      },
+      "OS4C": {
+        "url": "https://github.com/UIUC-ChenLab/OS4C.git",
+        "head_sha": "e8012f185a0e708f333e3b55ca783b054d910fd9",
+        "status": "pinned"
+      }
+    },
+    "storage": {
+      "spdk": {
+        "url": "https://github.com/spdk/spdk.git",
+        "head_sha": "b46ac3316ae3373bf557a20ff31be2b720a61998",
+        "status": "pinned"
+      },
+      "fpga-nvme-driver": {
+        "url": "https://github.com/mcrl/NVMe.git",
+        "head_sha": "789c8caf419fa70a9a1a5041f009e1b17206b8a3",
+        "status": "pinned"
+      },
+      "liburing": {
+        "url": "https://github.com/axboe/liburing.git",
+        "head_sha": "9fe931bdba6e752ade760e897e6f9ec712b3a513",
+        "status": "pinned"
+      }
+    },
+    "memory": {
+      "riscv-iommu": {
+        "url": "https://github.com/riscv-non-isa/riscv-iommu.git",
+        "head_sha": "78fcc19e99daf7bb9a0b2d09d81bdb62e02361ba",
+        "status": "pinned"
+      },
+      "riscv-iommu-zero": {
+        "url": "https://github.com/guoren83/riscv-iommu-zero.git",
+        "head_sha": "18ad30a7d2fd8fc0c0f16b99e39b0fd276437445",
+        "status": "pinned"
+      }
+    }
+  }
+}

@@ -1,0 +1,42 @@
+# Build artifacts & simulation outputs
+build/
+sim_build/
+obj_dir/
+*.vcd
+*.fst
+*.ghw
+*.vvp
+*.o
+*.a
+*.so
+*.dylib
+*.out
+__pycache__/
+*.pyc
+.pytest_cache/
+target/
+_build/
+
+# Formal verification work dirs
+formal/**/work*/
+formal/**/*_bmc/
+formal/**/*_prove/
+
+# Synthesis temporary logs/netlists (keep summarized JSON/CSV reports in results/)
+synthesis/work/
+*.edif
+*.dcp
+*.bit
+*.pdi
+*.xsa
+*.jou
+*.str
+
+# Cloned third-party baseline repositories (reproducible via baselines/scripts/fetch_baselines.py)
+baselines/repos/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
