@@ -43,7 +43,7 @@ Source: [results/sim/flagship_demos_a_to_g.json](results/sim/flagship_demos_a_to
 
 | Demo | Workload Pipeline | Measured End-to-End Result (L3, Unloaded) | External Host CPU Insns | Host Mem Copies |
 |---|---|---|---:|---:|
-| **Demo A** | Autonomous Net→Accel RPC (`Eth RX → NIC → Sched → VecMAC → NIC TX`) | **7 cycles (17.5 ns @ 400 MHz)**; exact result `52` | **0** | **0** |
+| **Demo A** | Autonomous Net→Accel RPC (`Eth RX → NIC → Sched → VecMAC → NIC TX`) | **8 cycles (20.0 ns @ 400 MHz)**; exact result `52` | **0** | **0** |
 | **Demo E** | Financial Market-Data Tick-to-Trade (`UDP 0xAE01 → OrderBook → BUY TX`) | **5 cycles (12.5 ns @ 400 MHz)**; exact order `0xb10301f4000003d9` | **0** | **0** |
 | **Demo C** | Computational Storage SQL Server (`UDP 0xAE02 → NVMe → Inline Filter → TX`) | 512 rows scanned → **56 matches** returned on wire (**9.14×** traffic reduction) | **0** | **0** |
 | **Demo D** | Multi-Tenant FPGA Cloud (`Slot 0 CPU` + `Slot 1 Tenant` + spoof attack) | Authorized Tenant 1 passed; spoofed cross-tenant DMA blocked in **1 cycle** | **0** | **0** |
