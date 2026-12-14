@@ -1,0 +1,31 @@
+{
+  "status": "PASS",
+  "demo_a_net2accel_rpc": {
+    "wire_to_wire_cycles": 7,
+    "wire_to_wire_ns_at_400mhz": 17.5,
+    "vec_mac_result": 52,
+    "host_cpu_cycles": 0
+  },
+  "demo_e_financial_tick_to_trade": {
+    "wire_to_wire_cycles": 5,
+    "wire_to_wire_ns_at_400mhz": 12.5,
+    "order_word_hex": "0xb10301f4000003d9",
+    "host_cpu_cycles": 0
+  },
+  "demo_c_compstore_sql_server": {
+    "rows_scanned": 512,
+    "rows_matched": 56,
+    "data_reduction_x": 9.14,
+    "host_cpu_cycles": 0
+  },
+  "demo_d_multitenant_isolation": {
+    "allowed_transfers": 1,
+    "blocked_attacks": 1
+  },
+  "demo_bfg_rv64_xaether_crypto_dag": {
+    "crypto_digest_hex": "0xf38c63b6cb29547d",
+    "cap_mask_hex": "0xff",
+    "sched_tasks_completed_total": 4
+  },
+  "evidence_level": 3
+}
