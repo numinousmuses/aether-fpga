@@ -159,7 +159,7 @@ def parse_yosys_stats(log_text: str) -> dict:
     for line in log_text.splitlines():
         if "Printing statistics." in line or ("=== " in line and "===" in line):
             in_stats = True
-        if "Executing LTP pass" in line:
+        if "Executing DELETE pass" in line or "Executing LTP pass" in line:
             in_stats = False
         if in_stats:
             # Yosys 0.69 format: "<count>   <CELL_NAME>"
@@ -220,7 +220,8 @@ def run_target(name: str, cfg: dict) -> dict:
         f"read_slang --top {top} -I {ROOT}/rtl/common {file_args}\n"
         f"synth_xilinx -family xcup -noiopad -top {top} -flatten\n"
         f"stat\n"
-        f"ltp -noff\n"
+        f"delete t:FDRE t:FDCE t:FDSE t:FDPE t:RAMB* t:RAM64* t:RAM32* t:RAM128* t:RAM256*\n"
+        f"ltp\n"
     )
     t0 = time.time()
     env = os.environ.copy()

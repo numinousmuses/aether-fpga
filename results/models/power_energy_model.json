@@ -1,0 +1,88 @@
+{
+  "evidence_level": "1/4 (Analytical XPE-class power model driven by Level 4 Yosys xcup cell counts; NOT Level 6 physical wattmeter)",
+  "assumed_clock_mhz": 400.0,
+  "coefficients_7nm_versal": {
+    "mw_per_mhz_per_klut": 0.045,
+    "mw_per_mhz_per_kff": 0.018,
+    "mw_per_mhz_per_klutram": 0.08,
+    "mw_per_mhz_per_dsp": 0.04
+  },
+  "aether_soft_shell_dynamic_w": 1.2383,
+  "per_subsystem_dynamic_w": {
+    "subsystem_a_cpu_dual_issue": {
+      "luts": 14571,
+      "ffs": 10587,
+      "lutram": 40,
+      "dsp48e2": 16,
+      "est_dynamic_power_w_at_400mhz": 0.5958
+    },
+    "subsystem_b_smartnic": {
+      "luts": 2760,
+      "ffs": 3354,
+      "lutram": 0,
+      "dsp48e2": 0,
+      "est_dynamic_power_w_at_400mhz": 0.0738
+    },
+    "subsystem_c_scheduler": {
+      "luts": 11238,
+      "ffs": 2089,
+      "lutram": 114,
+      "dsp48e2": 0,
+      "est_dynamic_power_w_at_400mhz": 0.221
+    },
+    "subsystem_d_hypervisor": {
+      "luts": 1672,
+      "ffs": 2119,
+      "lutram": 0,
+      "dsp48e2": 0,
+      "est_dynamic_power_w_at_400mhz": 0.0454
+    },
+    "subsystem_e_storage": {
+      "luts": 2018,
+      "ffs": 1820,
+      "lutram": 132,
+      "dsp48e2": 0,
+      "est_dynamic_power_w_at_400mhz": 0.0537
+    },
+    "subsystem_f_mmu": {
+      "luts": 6687,
+      "ffs": 6154,
+      "lutram": 0,
+      "dsp48e2": 0,
+      "est_dynamic_power_w_at_400mhz": 0.1647
+    },
+    "accel_vec_mac": {
+      "luts": 242,
+      "ffs": 189,
+      "lutram": 0,
+      "dsp48e2": 4,
+      "est_dynamic_power_w_at_400mhz": 0.0697
+    },
+    "accel_crypto_hash": {
+      "luts": 199,
+      "ffs": 142,
+      "lutram": 0,
+      "dsp48e2": 0,
+      "est_dynamic_power_w_at_400mhz": 0.0046
+    },
+    "accel_orderbook_exec": {
+      "luts": 284,
+      "ffs": 624,
+      "lutram": 0,
+      "dsp48e2": 0,
+      "est_dynamic_power_w_at_400mhz": 0.0096
+    }
+  },
+  "fixed_v80_hard_ip_and_static_w": {
+    "versal_vp1552_static_leakage_55c_w": 14.0,
+    "dcmac_200g_transceivers_w": 12.0,
+    "hbm2e_32gb_active_w": 16.5,
+    "cpm5_pcie_gen5_nvme_p2p_w": 4.5
+  },
+  "total_estimated_v80_platform_w": 48.24,
+  "energy_efficiency_comparison": {
+    "aether_200mpps_nj_per_autonomous_rpc": 241.2,
+    "conventional_220w_host_15mpps_nj_per_rpc": 14666.67,
+    "estimated_energy_reduction_factor": 60.8
+  }
+}

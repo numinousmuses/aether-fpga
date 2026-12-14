@@ -1,0 +1,12 @@
+{
+  "evidence_level": 6,
+  "note": "Measured directly on local host CPU (Apple Silicon M-series arm64) as software dispatch baseline vs Aether-Sched RTL (Evidence Level 3)",
+  "lockfree_spsc_polling_ns": {
+    "iters": 50000,
+    "min": 41.00, "p50": 125.00, "mean": 355.34, "p95": 250.00, "p99": 250.00, "p99_9": 583.00, "max": 4398084.00
+  },
+  "os_condvar_wakeup_ns": {
+    "iters": 5000,
+    "min": 2917.00, "p50": 3958.00, "mean": 8094.78, "p95": 7294.05, "p99": 37431.00, "p99_9": 1232058.79, "max": 2582583.00
+  }
+}

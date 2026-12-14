@@ -31,13 +31,15 @@
       "v80_lut_pct": 0.107
     },
     "subsystem_c_scheduler": {
-      "top": "aether_sched_top (N_TASKS=32, 6 lanes)",
-      "luts": 45287,
-      "ffs": 9705,
+      "top": "aether_sched_top (N_TASKS=32, 6 lanes, split-meta + LUTRAM)",
+      "luts": 11238,
+      "ffs": 2089,
       "carry8": 482,
-      "lutram": 0,
+      "lutram": 114,
       "dsp48e2": 0,
-      "v80_lut_pct": 1.759
+      "v80_lut_pct": 0.437,
+      "pre_opt_luts": 45287,
+      "lut_reduction_pct": -75.2
     },
     "subsystem_d_hypervisor": {
       "top": "aether_hyp_top (4 slots, 16 tenants)",
@@ -49,13 +51,15 @@
       "v80_lut_pct": 0.065
     },
     "subsystem_e_storage": {
-      "top": "aether_store_top",
-      "luts": 6994,
-      "ffs": 10268,
+      "top": "aether_store_top (reset-free LUTRAM KV + 512b SQL filter)",
+      "luts": 2018,
+      "ffs": 1820,
       "carry8": 191,
-      "lutram": 0,
+      "lutram": 132,
       "dsp48e2": 0,
-      "v80_lut_pct": 0.272
+      "v80_lut_pct": 0.078,
+      "pre_opt_luts": 6994,
+      "lut_reduction_pct": -71.1
     },
     "subsystem_f_mmu": {
       "top": "aether_mmu_top (4 lanes x 16 entries)",
@@ -90,16 +94,30 @@
       "repo": "corundum/corundum@1ca0151b97af",
       "luts": 1768,
       "ffs": 226,
-      "comb_ltp": 21
+      "true_comb_depth": 6
+    },
+    "corundum_rx_checksum_standalone": {
+      "repo": "corundum/corundum@1ca0151b97af",
+      "luts": 411,
+      "ffs": 308,
+      "carry8": 87,
+      "true_comb_depth": 14
+    },
+    "riscv_iommu_zero_iotlb_sv39x4": {
+      "repo": "guoren83/riscv-iommu-zero@18ad30a7",
+      "luts": 1192,
+      "ffs": 807,
+      "true_comb_depth": 7
     }
   },
   "total_platform_shell": {
-    "luts": 78696,
-    "ffs": 43142,
-    "lutram": 40,
+    "luts": 39671,
+    "ffs": 27078,
+    "lutram": 286,
     "dsp48e2": 20,
-    "v80_lut_pct": 3.057,
-    "v80_ff_pct": 0.838,
-    "v80_free_fabric_pct": 96.943
+    "v80_lut_pct": 1.541,
+    "v80_ff_pct": 0.526,
+    "raw_unallocated_v80_lut_pct": 98.459,
+    "realistic_usable_tenant_headroom_note": "Raw LUT subtraction (98.46%) does NOT equal usable tenant fabric. After accounting for Versal static I/O shell (HBM2e NoC, 2x200G DCMAC, CPM5 PCIe Gen5), SLR/DFX pblock boundaries, and <=75-80% routable LUT density, realistic net tenant fabric headroom is ~70-80% of the Alveo V80."
   }
 }
