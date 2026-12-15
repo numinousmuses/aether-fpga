@@ -1,5 +1,5 @@
 # =============================================================================
-# AETHER: Autonomous FPGA Computing Platform — Top-Level Build & Verification
+# AETHER: Autonomous FPGA Computing Platform - Top-Level Build & Verification
 # =============================================================================
 # Toolchain paths (auto-detects ~/tools/oss-cad-suite if installed)
 OSS_CAD_BIN ?= $(HOME)/tools/oss-cad-suite/bin
@@ -27,7 +27,7 @@ RTL_COMMON  := rtl/common/aether_pkg.sv \
 all: models lint test formal sw
 
 help:
-	@echo "AETHER Autonomous FPGA Computing Platform — Make Targets"
+	@echo "AETHER Autonomous FPGA Computing Platform - Make Targets"
 	@echo "  make info      - Print verified local EDA/SW toolchain versions"
 	@echo "  make models    - Build & run C++23 analytical performance models (Level 1)"
 	@echo "  make lint      - Run Slang SV-2023 + Verilator lint across all RTL"

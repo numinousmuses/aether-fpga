@@ -10,7 +10,7 @@ Packet/NVMe Data → PCIe → Host DRAM → Host CPU IRQ/Poll → Driver → PCI
 Packet/NVMe Out  ← PCIe ← Host DRAM ← Host CPU IRQ/Poll ← Driver ← PCIe DMA  ← FPGA
 ```
 
-Even with DPDK, SPDK, or Coyote's user-space queues, host-mediated dispatch typically costs **1.5–12 µs** per task launch, burns host CPU cores on polling/bookkeeping, and duplicates every payload across PCIe + host DRAM.
+Even with DPDK, SPDK, or Coyote's user-space queues, host-mediated dispatch typically costs **1.5-12 µs** per task launch, burns host CPU cores on polling/bookkeeping, and duplicates every payload across PCIe + host DRAM.
 
 **AETHER inverts the hierarchy.** The host CPU is reduced to optional initial configuration/provisioning; all steady-state control, scheduling, address translation, isolation, networking, and computational storage stay **inside the FPGA**:
 

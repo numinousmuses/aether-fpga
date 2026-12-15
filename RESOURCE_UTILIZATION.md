@@ -23,7 +23,7 @@
 | **Accelerator: Financial Tick** | `aether_orderbook_exec` | 284 | 624 | 3 | 0 | 0 | 0.011% | 16-sym limit order book |
 | **TOTAL AETHER SOFT SHELL** | **All 6 Subsystems + 3 Accels** | **37,211** | **21,098** | **1,676** | **380** | **20** | **1.446%** | **-52.7% LUTs / -51.1% FFs vs initial 78,696** |
 
-> **Honest Usable-Fabric Caveat**: `1.446%` soft-shell LUT usage does **not** mean `98.554%` of an Alveo V80 is usable by tenant accelerators. After subtracting the Versal static I/O shell (HBM2e NoC NMUs/NSUs, 2× 200G DCMAC hard IP glue, CPM5 PCIe Gen5 bridges), SLR/DFX pblock floorplanning overhead, and ≤ 75–80% routable density limits for 350–400 MHz timing closure, realistic net usable tenant fabric headroom is **~70–80%**.
+> **Honest Usable-Fabric Caveat**: `1.446%` soft-shell LUT usage does **not** mean `98.554%` of an Alveo V80 is usable by tenant accelerators. After subtracting the Versal static I/O shell (HBM2e NoC NMUs/NSUs, 2× 200G DCMAC hard IP glue, CPM5 PCIe Gen5 bridges), SLR/DFX pblock floorplanning overhead, and ≤ 75-80% routable density limits for 350-400 MHz timing closure, realistic net usable tenant fabric headroom is **~70-80%**.
 
 ---
 
@@ -35,7 +35,7 @@ Combinational depth is measured by deleting sequential `FD*`/`RAM*` cells after 
 |---|---|---|---:|---:|---:|---:|
 | Networking | **Corundum `rx_hash.v`** (competitor) | `corundum@1ca0151b` | 1,768 | 226 | 0 | 6 |
 | Networking | **Corundum `rx_checksum.v`** (competitor) | `corundum@1ca0151b` | 411 | 308 | 87 | 14 |
-| Networking | **Aether `aether_pkt_parser.sv`** (512b L2–L4/RoCEv2/RPC) | AETHER HEAD | **509** | 703 | 11 | 24 |
+| Networking | **Aether `aether_pkt_parser.sv`** (512b L2-L4/RoCEv2/RPC) | AETHER HEAD | **509** | 703 | 11 | 24 |
 | Networking | **Aether `aether_flow_classifier.sv`** (8-rule TCAM + RSS) | AETHER HEAD | **850** | 1,898 | 0 | 12 |
 | Memory / IOMMU | **`riscv-iommu-zero` `rv_iommu_iotlb_sv39x4.sv`** (competitor) | `guoren83/riscv-iommu-zero@18ad30a7` | 1,192 | 807 | 0 | 7 |
 | Memory / IOMMU | **Aether `aether_tlb.sv`** (16-ent Sv39 4K/2M/1G + `pd_id`) | AETHER HEAD | **1,605** | 1,316 | 1 | 12 |

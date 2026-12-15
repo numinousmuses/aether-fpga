@@ -2,10 +2,10 @@
 
 All metrics strictly declare their **Measurement Evidence Level**:
 - **L1**: Analytical estimate (`make models` → `results/models/analytical_ceilings.json`, `results/models/power_energy_model.json`)
-- **L3**: Cycle-accurate Verilator 5.053 + cocotb 2.1 RTL simulation (`make test`, `make demos` → `results/sim/*.json`). *Nanosecond values are cycle counts converted at an assumed 400 MHz Versal clock — NOT physically probed FPGA silicon.*
+- **L3**: Cycle-accurate Verilator 5.053 + cocotb 2.1 RTL simulation (`make test`, `make demos` → `results/sim/*.json`). *Nanosecond values are cycle counts converted at an assumed 400 MHz Versal clock, NOT physically probed FPGA silicon.*
 - **L4**: Yosys 0.69+190 Xilinx UltraScale+ (`synth_xilinx -family xcup -noiopad`) post-synthesis (`results/synth/xcup_platform_consolidated.json`, `results/synth/competitor_xcup_comparison.json`)
 - **L5**: Real Post-Place-and-Route STA via `nextpnr-ecp5` on 40nm Lattice ECP5-85F (`results/synth/ecp5_pnr_level5.json`)
-- **L6**: Physical Hardware — local host CPU software dispatch baselines measured directly on Apple M5 Pro (`results/benchmarks/host_dispatch_bench.json`). Physical AMD Alveo V80 + Vivado deployment requires external hardware/license (`boards/v80/build_v80.tcl`).
+- **L6**: Physical Hardware: local host CPU software dispatch baselines measured directly on Apple M5 Pro (`results/benchmarks/host_dispatch_bench.json`). Physical AMD Alveo V80 + Vivado deployment requires external hardware/license (`boards/v80/build_v80.tcl`).
 
 ---
 
@@ -37,7 +37,7 @@ Workload: 10,000 consecutive cycles with concurrent AI RPC + Financial Tick-to-T
 
 ---
 
-## 3. Flagship End-to-End Demonstrations (Unified `aether_soc_top` — L3 Evidence)
+## 3. Flagship End-to-End Demonstrations (Unified `aether_soc_top`, L3 Evidence)
 
 Source: [results/sim/flagship_demos_a_to_g.json](results/sim/flagship_demos_a_to_g.json) (`make demos`).
 
@@ -51,7 +51,7 @@ Source: [results/sim/flagship_demos_a_to_g.json](results/sim/flagship_demos_a_to
 
 ---
 
-## 4. Analytical Power & Energy Efficiency Model (L1/L4 Evidence — NOT L6 Wattmeter)
+## 4. Analytical Power & Energy Efficiency Model (L1/L4 Evidence, NOT L6 Wattmeter)
 
 Source: [results/models/power_energy_model.json](results/models/power_energy_model.json) (`benchmarks/models/aether_power_model.py`, 7nm Versal XPE-class switching coefficients applied to measured L4 `xcup` cell counts):
 - **AETHER Soft Platform Shell Dynamic Power @ 400 MHz** (all 6 subsystems + 3 accelerators = 37,211 LUTs, 21,098 FFs, 380 LUTRAMs, 20 DSPs): **1.15 W**

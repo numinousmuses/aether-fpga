@@ -2,10 +2,10 @@
 # AMD Alveo V80 (xcv80-lsva4737-2MHP-e-S) Timing & Floorplan Constraints
 # =============================================================================
 # Target Clock Domains:
-#   clk_core   : 400 MHz (2.500 ns) — CPU, Scheduler, Hypervisor, MMU, Accelerators
-#   clk_net    : 390.625 MHz (2.560 ns) — 512-bit 200G / dual-lane 400G SmartNIC
-#   clk_stor   : 350 MHz (2.857 ns) — PCIe Gen5 / NVMe Computational Storage
-#   clk_hbm    : 450 MHz (2.222 ns) — HBM2e AXI channels
+#   clk_core   : 400 MHz (2.500 ns) - CPU, Scheduler, Hypervisor, MMU, Accelerators
+#   clk_net    : 390.625 MHz (2.560 ns) - 512-bit 200G / dual-lane 400G SmartNIC
+#   clk_stor   : 350 MHz (2.857 ns) - PCIe Gen5 / NVMe Computational Storage
+#   clk_hbm    : 450 MHz (2.222 ns) - HBM2e AXI channels
 # =============================================================================
 
 create_clock -name clk_core -period 2.500 [get_ports clk]

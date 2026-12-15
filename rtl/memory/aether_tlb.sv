@@ -149,9 +149,9 @@ module aether_tlb
 
 `ifdef FORMAL
     // Formal Proofs (SymbiYosys + Z3):
-    //   P1: Strict pd_id isolation — matched entry ALWAYS belongs to req_pd_id_i!
-    //   P2: Permission soundness — write hit with perm_ok NEVER comes from w==0 entry!
-    //   P3: Zero stale mappings — immediately after IOTINVAL_PD(pd), NO valid entry has pd!
+    //   P1: Strict pd_id isolation: matched entry ALWAYS belongs to req_pd_id_i!
+    //   P2: Permission soundness: write hit with perm_ok NEVER comes from w==0 entry!
+    //   P3: Zero stale mappings: immediately after IOTINVAL_PD(pd), NO valid entry has pd!
     logic   f_past_valid;
     logic   f_prev_inval_pd;
     pd_id_t f_prev_pd;

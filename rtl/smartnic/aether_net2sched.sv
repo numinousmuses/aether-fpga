@@ -6,7 +6,7 @@
 // When an incoming UDP packet matches `PKT_ACT_NET2SCHED`, `PKT_ACT_FIN_EXEC`,
 // or `PKT_ACT_STOR_QUERY`, Aether-NIC extracts the 22-byte hardware-RPC header
 // directly from bytes 42..63 of Beat 0 and synthesizes a 256-bit `task_desc_t`
-// directly to Subsystem C (`Aether-Sched`) in 1 clock cycle — ZERO PCIe trips,
+// directly to Subsystem C (`Aether-Sched`) in 1 clock cycle, with ZERO PCIe trips,
 // ZERO host interrupts, ZERO host CPU instructions!
 //
 // Aether HW-RPC Payload Layout (starting at byte offset 42 of non-VLAN IPv4/UDP):

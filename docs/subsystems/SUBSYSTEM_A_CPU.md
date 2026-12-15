@@ -1,7 +1,7 @@
 # Subsystem A: Aether-RV64 FPGA-Native RISC-V Processor
 
 ## Architectural Thesis
-Conventional ASIC-oriented superscalar cores (e.g., Berkeley BOOM, XiangShan) map poorly to FPGA fabric because multi-ported flip-flop register files and deep CAM wakeup arrays consume 50,000–120,000+ LUTs and collapse post-route Fmax to 50–120 MHz. Conversely, scalar cores (e.g., FROST) achieve high Fmax but hit an IPC ceiling of ~0.85–0.95.
+Conventional ASIC-oriented superscalar cores (e.g., Berkeley BOOM, XiangShan) map poorly to FPGA fabric because multi-ported flip-flop register files and deep CAM wakeup arrays consume 50,000-120,000+ LUTs and collapse post-route Fmax to 50-120 MHz. Conversely, scalar cores (e.g., FROST) achieve high Fmax but hit an IPC ceiling of ~0.85-0.95.
 
 **Aether-RV64** targets the FPGA Pareto knee:
 1. **LVT Banked Distributed-LUTRAM Register File (`aether_regfile.sv`)**: Implements 4R2W using two 1W banks (`bank0`/`bank1`) + a 32-bit flip-flop Live Value Table (`lvt_q`), eliminating 4×32:1 FF mux trees.

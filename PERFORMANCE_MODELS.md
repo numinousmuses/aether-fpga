@@ -1,10 +1,10 @@
 # Analytical Performance Models (`PERFORMANCE_MODELS.md`)
 
-**Evidence Level: 1 (Analytical Estimates)** — generated reproducibly via `make models` ([benchmarks/models/aether_perf_model.cpp](benchmarks/models/aether_perf_model.cpp)) and saved to `results/models/analytical_ceilings.json`.
+**Evidence Level: 1 (Analytical Estimates)**, generated reproducibly via `make models` ([benchmarks/models/aether_perf_model.cpp](benchmarks/models/aether_perf_model.cpp)) and saved to `results/models/analytical_ceilings.json`.
 
 ## 1. Fundamental Insight: Why Dual-Issue Beats Both 1-Wide and 4-Wide OoO on FPGAs
 
-On an FPGA (6-input LUTs + synchronous BRAM + routing-dominated delay), application throughput is $T = \text{IPC} \times F_{\max}$. Widening an ASIC-style OoO pipeline from 2-wide to 4-wide roughly quadruples wakeup/bypass/register-file mux complexity, collapsing $F_{\max}$ from ~400 MHz to ~180–220 MHz and burning ~4× the LUTs:
+On an FPGA (6-input LUTs + synchronous BRAM + routing-dominated delay), application throughput is $T = \text{IPC} \times F_{\max}$. Widening an ASIC-style OoO pipeline from 2-wide to 4-wide roughly quadruples wakeup/bypass/register-file mux complexity, collapsing $F_{\max}$ from ~400 MHz to ~180-220 MHz and burning ~4× the LUTs:
 
 $$\text{CPI}_{\text{eff}} = \frac{1}{\text{IPC}_{\text{ideal}}} + \frac{\text{MPKI}_{\text{br}}}{1000}\cdot P_{\text{br}} + \frac{\text{MPKI}_{\text{L1D}}}{1000}\cdot P_{\text{L1D}}$$
 
@@ -35,7 +35,7 @@ With a 512-bit (`64 B/beat`) cut-through streaming datapath at $f = 390.625\text
 For 4× NVMe Gen4/Gen5 SSDs delivering 7.0 GB/s each (**28.0 GB/s raw scan**):
 - Inline 512-bit SQL predicate filter @ 400 MHz processes $64\text{ B} \times 400\text{ MHz} = 25.6\text{ GB/s}$ per lane (2 lanes easily absorb >50 GB/s).
 - At 5% row selectivity, egress drops from 28.0 GB/s to **1.4 GB/s** (**20× reduction** in PCIe/DRAM/network traffic and **11.7× speedup** over a 2.4 GB/s single-thread host scan).
-- Note: Controller overhead (~10–20 cycles = 25–50 ns) is strictly separated from unavoidable NAND flash media latency (~10–70 µs).
+- Note: Controller overhead (~10-20 cycles = 25-50 ns) is strictly separated from unavoidable NAND flash media latency (~10-70 µs).
 
 ## 5. Hardware MMU Translation Ceiling
 

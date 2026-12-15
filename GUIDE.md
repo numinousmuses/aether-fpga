@@ -6,7 +6,7 @@ This guide explains how **AETHER** is built from first principles so that a hard
 
 Each commit follows a strict pedagogical pattern:
 1. **Problem Statement**: What bottleneck in conventional host-centric FPGA systems are we eliminating?
-2. **FPGA-Physical Insight**: Why does a textbook ASIC design map poorly to 6-input LUTs, synchronous BRAM/URAM, DSP slices, and long routing tracks — and how do we redesign it for FPGA fabric?
+2. **FPGA-Physical Insight**: Why does a textbook ASIC design map poorly to 6-input LUTs, synchronous BRAM/URAM, DSP slices, and long routing tracks, and how do we redesign it for FPGA fabric?
 3. **Interface Contract First**: Clear SystemVerilog structs, valid/ready handshake semantics, and skid-buffer timing boundaries before writing datapath logic.
 4. **Implementation with Inline Rationale**: RTL comments explain critical paths, hazard forwarding, backpressure, and BRAM inference patterns.
 5. **Verification & Formal Proof**: Every module ships with cocotb + Verilator tests and (for control/isolation critical engines) SymbiYosys formal proofs before moving on.
@@ -20,14 +20,14 @@ Each commit follows a strict pedagogical pattern:
 | **M02** | Platform Specifications & C++23 Analytical Models | Roofline modeling, Little's Law queueing, FPGA LUT/BRAM/URAM scaling, Alveo V80 resource budgeting |
 | **M03** | Common RTL Primitives, Interfaces & Interconnect | Zero-bubble skid buffers, Gray-code CDC FIFOs, WDRR QoS arbitration, unified `aether_pkg`, split control/streaming interconnect |
 | **M04** | Hardcaml Parameterized Hardware Generators | Functional hardware generation in OCaml/Hardcaml for automated DSE (schedulers, crossbars, TLB sweeps) |
-| **M05** | Subsystem A — Aether-RV64 FPGA-Native CPU | Dual-issue superscalar RV64IMAC+Priv, BRAM-friendly banked RF, GShare+BTB+RAS, store forwarding, `X_AETHER` accelerator ISA, differential verification |
-| **M06** | Subsystem B — Aether-NIC Programmable SmartNIC | 512-bit cut-through pipeline, 2-cycle L2–L4/RoCEv2/HW-RPC parser, flow steering TCAM/hash, token-bucket QoS, direct network-to-scheduler dispatch |
-| **M07** | Subsystem C — Aether-Sched Hardware Task Scheduler | Hardware DAG dependency wakeup matrix, O(1) ready detection, EDF + priority multi-lane dispatch, formal proof of dependency & exactly-once invariants |
-| **M08** | Subsystem D — Aether-Hyp Fabric Hypervisor | Hardware protection domains (`pd_id`), 1-cycle capability firewall, PR decoupler + BRAM zeroization, interrupt rate-limiting, formal proof of cross-tenant isolation, Rust control plane |
-| **M09** | Subsystem E — Aether-Store Computational Storage | Autonomous NVMe SQ/CQ/PRP engine, wire-speed 512-bit SQL predicate filter, hardware KV hash lookup, CRC32C, storage-to-network bypass |
-| **M10** | Subsystem F — Aether-MMU Hardware Memory Manager | Multi-lane L1/L2 Sv39 TLB (4K/2M/1G), parallel hardware page table walker, `SFENCE.VMA` invalidation, HBM/DDR QoS arbiter, formal permission proof |
+| **M05** | Subsystem A: Aether-RV64 FPGA-Native CPU | Dual-issue superscalar RV64IMAC+Priv, BRAM-friendly banked RF, GShare+BTB+RAS, store forwarding, `X_AETHER` accelerator ISA, differential verification |
+| **M06** | Subsystem B: Aether-NIC Programmable SmartNIC | 512-bit cut-through pipeline, 2-cycle L2-L4/RoCEv2/HW-RPC parser, flow steering TCAM/hash, token-bucket QoS, direct network-to-scheduler dispatch |
+| **M07** | Subsystem C: Aether-Sched Hardware Task Scheduler | Hardware DAG dependency wakeup matrix, O(1) ready detection, EDF + priority multi-lane dispatch, formal proof of dependency & exactly-once invariants |
+| **M08** | Subsystem D: Aether-Hyp Fabric Hypervisor | Hardware protection domains (`pd_id`), 1-cycle capability firewall, PR decoupler + BRAM zeroization, interrupt rate-limiting, formal proof of cross-tenant isolation, Rust control plane |
+| **M09** | Subsystem E: Aether-Store Computational Storage | Autonomous NVMe SQ/CQ/PRP engine, wire-speed 512-bit SQL predicate filter, hardware KV hash lookup, CRC32C, storage-to-network bypass |
+| **M10** | Subsystem F: Aether-MMU Hardware Memory Manager | Multi-lane L1/L2 Sv39 TLB (4K/2M/1G), parallel hardware page table walker, `SFENCE.VMA` invalidation, HBM/DDR QoS arbiter, formal permission proof |
 | **M11** | Accelerators, Unified SoC, Firmware & Software | Vector/AI MAC, Crypto, and Financial Tick-to-Trade accelerators; unified `aether_soc_top`; C++23 runtime; Rust CLI; RV64 bare-metal firmware |
-| **M12** | Flagship End-to-End Demonstrations (A–G) | Autonomous Net→Accel, AI Inference DAG, Computational Storage SQL Server, Multi-Tenant Cloud Isolation, Financial Tick-to-Trade, RV64 Autonomous Control |
+| **M12** | Flagship End-to-End Demonstrations (A-G) | Autonomous Net→Accel, AI Inference DAG, Computational Storage SQL Server, Multi-Tenant Cloud Isolation, Financial Tick-to-Trade, RV64 Autonomous Control |
 | **M13** | Xilinx UltraScale+ Synthesis, DSE Sweeps & Scorecard | Yosys `synth_xilinx -family xcup` LUT6/FF/BRAM/DSP profiling, Pareto DSE sweeps, competitor baseline comparison, full final documentation |
 | **M14** | Scheduler & Storage LUTRAM Area Optimization | Reset-free distributed RAM inference (`RAM32M16`/`RAM64X1S`), metadata/payload split: -75.2% Scheduler LUTs, -71.1% Storage LUTs, -49.6% total shell LUTs |
 | **M15** | RV64IMA Compliance, 5k-Insn Diff Fuzzer & Real Rust ELF | Golden RV64IMA simulator catching a real `ALU_SRA` SV signed-coercion bug; 4,885-insn random diff fuzz; real `rustc riscv64imac` binary verified bit-exact (1.494 IPC) |

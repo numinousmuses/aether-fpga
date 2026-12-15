@@ -5,7 +5,7 @@
 // Keeping `valid_q[N_ENTRIES-1:0]` as a tiny 64-bit reset flip-flop vector while
 // placing `{pd_id, key, val}` (132 bits x 64) in a RESET-FREE RAM block lets
 // Yosys & Vivado map the KV data table into Distributed LUTRAM / BRAM36 instead
-// of 8,448 flip-flops — reclaiming >8,000 FFs in `aether_store_top`!
+// of 8,448 flip-flops, reclaiming >8,000 FFs in `aether_store_top`!
 // =============================================================================
 module aether_kv_engine
     import aether_pkg::*;

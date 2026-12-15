@@ -2,7 +2,7 @@
 // Accelerator 3: Ultra-Low-Latency Financial Tick-to-Trade Engine (aether_orderbook_exec.sv)
 // Attached to Subsystem C Dispatch Lane ENG_FIN (Lane 5)
 //
-// Teaching Note (Demo E — Sub-100ns Wire-to-Wire Financial Processing):
+// Teaching Note (Demo E: Sub-100ns Wire-to-Wire Financial Processing):
 // Conventional trading stacks route market-data UDP packets through NIC -> PCIe
 // -> Linux/Solarflare/DPDK -> CPU strategy -> PCIe -> NIC TX (~1.5–8 µs).
 //

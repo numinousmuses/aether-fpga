@@ -7,7 +7,7 @@ Every experiment records **Hypothesis → Measurement → Trade-offs → Decisio
 - **Result (L1)**: `benchmarks/models/aether_perf_model.cpp` predicts 2-wide @ 400 MHz achieves ~1,850 CoreMark (112.1 CM/kLUT) vs 4-wide OoO @ 220 MHz (~1,627 CoreMark, 26.2 CM/kLUT).
 - **Decision**: **RETAIN** 2-wide FPGA-native architecture and validate empirically in EXP-002.
 
-## EXP-002: Controlled RTL + Synthesis DSE — Scalar 1-Wide vs Dual-Issue 2-Wide Aether-RV64 (L3 + L4)
+## EXP-002: Controlled RTL + Synthesis DSE: Scalar 1-Wide vs Dual-Issue 2-Wide Aether-RV64 (L3 + L4)
 - **Hypothesis**: Adding a second ALU issue lane backed by an LVT 4R2W LUTRAM register file improves real IPC far more than it increases Xilinx LUT usage.
 - **Implementation**: Parameterized `aether_cpu_top` (`DUAL_ISSUE = 0` vs `1`) verified on an identical 32-iteration unrolled checksum kernel (`verification/unit/test_cpu.py`) and synthesized to Xilinx `xcup`.
 - **Measured Results**:

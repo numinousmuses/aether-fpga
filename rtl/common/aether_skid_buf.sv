@@ -29,7 +29,7 @@ module aether_skid_buf #(
     logic              main_valid_q, skid_valid_q;
     logic [DATA_W-1:0] main_data_q,  skid_data_q;
 
-    // Registered outputs — ZERO combinational path from inputs to outputs!
+    // Registered outputs: ZERO combinational path from inputs to outputs!
     assign out_valid = main_valid_q;
     assign out_data  = main_data_q;
     assign in_ready  = !skid_valid_q;

@@ -2,7 +2,7 @@
 // Subsystem C: O(1) Parallel Dependency Wakeup Matrix + Split Meta/RAM Store
 // (aether_dep_matrix.sv)
 //
-// Teaching Note (EXP-006 Optimization — ~10x LUT Reduction!):
+// Teaching Note (EXP-006 Optimization: ~10x LUT Reduction!):
 // Earlier synthesis (45,287 LUTs for aether_sched_top) revealed that exporting
 // the full 256-bit `task_desc_t` array to 6 parallel ready-queue lanes forced
 // six 32:1 256-bit combinational LUT muxes (49,152 mux inputs!).
@@ -80,7 +80,7 @@ module aether_dep_matrix
     // -------------------------------------------------------------------------
     // Hardware-Native O(1)-Carry Lowest-Free-Slot Isolation + Balanced OR-Tree
     //
-    // Teaching Note (P&R Timing Closure — EXP-009):
+    // Teaching Note (P&R Timing Closure, EXP-009):
     // A naive `for (i=0; i<N; i++) if (!has_free && state==FREE)` loop synthesizes
     // into an O(N) serial LUT daisy chain (26 LUT4 levels, 43.3 MHz on ECP5).
     // Replacing it with two's-complement lowest-set-bit isolation (`v & (~v + 1)`)

@@ -4,7 +4,7 @@
  * Teaching Note:
  * Exposes single-cycle hardware task submission (`aether_submit`) and zero-
  * polling hardware synchronization (`aether_wait`) directly as inline RISC-V
- * `.insn r` custom-0 instructions — eliminating MMIO/PCIe driver overhead!
+ * `.insn r` custom-0 instructions, eliminating MMIO/PCIe driver overhead!
  * ============================================================================= */
 #pragma once
 #include <stdint.h>

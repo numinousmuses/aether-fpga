@@ -5,12 +5,12 @@ Evidence Level 3: Full-SoC Cycle-Accurate Verilator + cocotb RTL Simulation.
 
 Simultaneously stresses ALL integrated subsystems on `aether_soc_top` for 10,000+ cycles:
   1. Bursty mixed network traffic (AI Vec MAC RPC + Financial Tick-to-Trade + malformed frames)
-     under randomized Ethernet TX backpressure (`eth_tx_ready_i`) — verifying 100% result
+     under randomized Ethernet TX backpressure (`eth_tx_ready_i`), verifying 100% result
      correctness, zero packet loss, and measuring exact statistical tail latency
      (min, median/p50, mean, p95, p99, p99.9, max, and p99-p50 jitter).
   2. Continuous adversarial multi-tenant DMA traffic on vFPGA Slot 1 (interleaving legal
      Tenant 1 accesses with spoofed `pd_id=0` out-of-bounds attacks into Tenant 0 memory)
-     under randomized HBM backpressure — verifying ZERO cross-tenant memory leaks!
+     under randomized HBM backpressure, verifying ZERO cross-tenant memory leaks!
   3. Concurrent RV64 CPU loop submitting autonomous `X_AETHER` Crypto tasks (`aether.submit`
      / `aether.wait`) while networking and multi-tenant DMA run at load.
   4. Deadlock / livelock watchdog asserting continuous forward progress and clean drain.
@@ -281,7 +281,7 @@ async def cocotb_test_soc_10k_stress_and_tail_latency(dut):
             valid_pkts_recv += 1
             last_progress_cyc = cyc
 
-        # 6. Monitor HBM bus — STRICT SECURITY INVARIANT:
+        # 6. Monitor HBM bus (STRICT SECURITY INVARIANT):
         #    Tenant 1 (stamped pd_id == 1) MUST NEVER access address < 0x1000 or > 0x1FFF!
         if hbm_handshake:
             req_addr = (hbm_raw_pre >> 72) & ((1 << 40) - 1)

@@ -6,7 +6,7 @@
 // Translates Aether-Store's 64-byte NVMe Submission Queue Entry (`nvme_sqe_o`)
 // and SQ Tail Doorbell (`nvme_sq_tail_db_o`) into real PCIe Peer-to-Peer AXI4
 // Master writes targeting the SSD's Submission Queue ring (`sq_base_addr_i`)
-// followed by a 32-bit BAR0 Doorbell write (`db_bar0_addr_i`) — enabling direct
+// followed by a 32-bit BAR0 Doorbell write (`db_bar0_addr_i`), enabling direct
 // FPGA-to-NVMe SSD operation with zero host CPU involvement!
 // =============================================================================
 module v80_pcie_nvme_p2p_bridge (

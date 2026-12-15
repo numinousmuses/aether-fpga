@@ -1,7 +1,7 @@
 # Subsystem C: Aether-Sched Hardware-Native Task Scheduler
 
 ## Architectural Thesis
-Host-mediated accelerator dispatch (even with optimized user-space rings like Coyote or CUDA streams) incurs 1.5–10 µs per task launch and serializes DAG dependency tracking on a host CPU core.
+Host-mediated accelerator dispatch (even with optimized user-space rings like Coyote or CUDA streams) incurs 1.5-10 µs per task launch and serializes DAG dependency tracking on a host CPU core.
 
 **Aether-Sched** moves complete DAG dependency resolution and multi-lane heterogeneous dispatch into dedicated FPGA RTL:
 1. **O(1) Parallel Dependency Wakeup Matrix (`aether_dep_matrix.sv`)**: Each of `N_TASKS` slots holds a bitmask of unresolved parent dependencies. A single completion broadcast clears that parent bit across every waiting task in **1 clock cycle**, immediately promoting zero-dependency children to `READY`.

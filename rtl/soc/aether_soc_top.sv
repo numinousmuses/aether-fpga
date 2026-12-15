@@ -78,7 +78,7 @@ module aether_soc_top
     input  logic [63:0] ptw_mem_resp_data_i,
 
     // -------------------------------------------------------------------------
-    // Management / Provisioning Sideband (Optional Initial Setup — Zero in Steady State!)
+    // Management / Provisioning Sideband (Optional Initial Setup; Zero in Steady State!)
     // -------------------------------------------------------------------------
     input  logic        hyp_cfg_we_i,
     input  pd_id_t      hyp_cfg_pd_id_i,
