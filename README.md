@@ -1,160 +1,200 @@
-# AETHER: A Hardware-Native Operating Architecture for Autonomous FPGA Computing
+# AETHER
 
-**AETHER** moves core operating-system and infrastructure responsibilities — scheduling, networking, address translation, multi-tenant isolation, and computational storage — directly into reconfigurable hardware, turning the FPGA into an **autonomous computing platform** rather than a host-managed peripheral accelerator.
+AETHER is a hardware operating system and compute platform built inside an FPGA.
 
-Its primary contribution is not six isolated IP blocks, but their **integration into a single host-independent hardware operating architecture** where steady-state network-to-compute, storage-to-network, and multi-accelerator DAG pipelines execute with **zero external host CPU instructions**.
+On a normal PCIe-attached FPGA, the host CPU sits in the middle of almost everything. When a network packet arrives or a storage read finishes, the FPGA DMAs data across PCIe into host RAM, interrupts or wakes a CPU thread, waits for software to decide what to run next, and then takes another trip back across PCIe to launch an accelerator. Even with DPDK or user-space queues, that round trip costs roughly 1.5 to 12 microseconds, burns CPU cores on polling, and copies data over the PCIe bus twice.
 
-```mermaid
-flowchart LR
-    ETH["200G/400G Ethernet<br/>(v80_dcmac_adapter)"] <--> NIC["B: Aether-NIC<br/>512b IPv4/IPv6 + RoCEv2/TCP + Net2Sched"]
-    NIC -->|"Direct Task Desc (3 cyc)"| SCHED["C: Aether-Sched<br/>Hardware DAG + 6 Lanes"]
-    CPU["A: Aether-RV64<br/>Dual-Issue RV64IMAC + X_AETHER"] -->|"1-cyc aether.submit"| SCHED
-    SCHED -->|"Multi-Lane Dispatch"| ACC["Accelerators & DPR vFPGA<br/>AI VecMAC | Crypto | FinTick"]
-    SCHED --> STORE["E: Aether-Store<br/>NVMe P2P + 512b SQL Filter + KV"]
-    STORE <--> SSD["NVMe SSDs<br/>(v80_pcie_nvme_p2p_bridge)"]
-    STORE -->|"Filtered Stream"| NIC
-    ACC -->|"Zero-Copy Reply"| NIC
-    CPU & ACC & STORE --> HYP["D: Aether-Hyp<br/>Unforgeable pd_id + 1-cyc Firewall"]
-    HYP --> MMU["F: Aether-MMU<br/>4-Lane Sv39 TLB + PTW + QoS"]
-    MMU <--> HBM["HBM2e / DDR<br/>(v80_hbm_axi4_bridge)"]
+AETHER moves those control-plane jobs onto the FPGA itself. Scheduling, packet parsing, virtual-to-physical address translation, multi-tenant memory isolation, and storage filtering all happen in hardware right next to the accelerators. Once the board is configured at boot, steady-state network, storage, and accelerator workloads run without any host CPU instructions.
+
+The repo is written in SystemVerilog, OCaml/Hardcaml, Python (`cocotb`), C++23, and Rust. Every commit from `M01` through `M23` builds one piece of the system in order so you can read the git history like an engineering walkthrough.
+
+## How the six subsystems fit together
+
+Suppose a financial market-data packet arrives on 200G Ethernet, or a client sends a SQL scan request. Instead of crossing PCIe to a Linux kernel, the request stays on chip from wire to wire.
+
+```text
+200G Ethernet <-> Aether-NIC (parse, classify, QoS, RoCEv2/TCP track)
+                      |
+                      v  3 cycles
+                 Aether-Sched (32-slot DAG matrix, 6 dispatch lanes) <--- Aether-RV64 (CPU)
+                      |
+        +-------------+-------------+
+        v                           v
+  Accelerators / DPR vFPGA     Aether-Store (NVMe P2P, 512-bit SQL filter, KV)
+  (AI MAC, Crypto, FinTick)         |
+        |                           v
+        +------------> Aether-Hyp (unforgeable pd_id, 1-cycle firewall)
+                            |
+                            v
+                       Aether-MMU (4-lane Sv39 TLB, hardware PTW, QoS arbiter)
+                            |
+                            v
+                       HBM2e / DDR
 ```
 
-> **Evidence-Level Discipline**: Every number below is strictly tagged — **L1** Analytical, **L3** Verilator 5.053 + cocotb 2.1 cycle-accurate RTL simulation *(ns converted at assumed 400 MHz Versal clock, not probed silicon)*, **L4** Yosys 0.69 Xilinx UltraScale+ (`xcup`) post-synthesis, **L5** `nextpnr-ecp5` real Post-Place-and-Route STA (40nm Lattice ECP5-85F), **L6** physical hardware *(host dispatch baselines measured on Apple Silicon; physical Alveo V80 + Vivado requires external hardware/license)*.
+Each block is built around 6-input LUTs, distributed LUTRAM, DSP slices, and hard carry chains instead of ASIC textbook designs.
 
----
+### Aether-RV64 (`rtl/cpu/`)
 
-## 1. Architecture & FPGA-Native Design Philosophy
+Aether-RV64 is a dual-issue RV64IMAC processor that acts as the local control plane for setup, exceptions, and software task graphs.
 
-Conventional PCIe-attached FPGA systems route every packet, storage read, task launch, and page miss through host DRAM and a host CPU (`1.5–12 µs` overhead + redundant PCIe copies). AETHER inverts this hierarchy into **six independently verifiable subsystems** plus a unified SoC, designed specifically around FPGA LUT6, BRAM/LUTRAM, DSP, and routing physics rather than ASIC textbook templates:
+Wide 4-way out-of-order ASIC cores map poorly to FPGAs because multi-port flip-flop register files and wide wakeup CAMs eat tens of thousands of LUTs and tank clock frequency. Aether-RV64 stays 2-wide in-order and uses a live-value-table (LVT) register file split across reset-free distributed LUTRAM banks (`40 RAM32M16` primitives for 4 read ports and 2 write ports). The branch predictor (`aether_bpu.sv`, GShare + 64-entry BTB + 8-entry RAS) also stores its tables in reset-free LUTRAM instead of flip-flops.
 
-| ID | Subsystem | Conventional Equivalent | Primary RTL | FPGA-Native Design Choice |
-|---|---|---|---|---|
-| **A** | **Aether-RV64** | Application CPU | `rtl/cpu/` | Dual-issue **RV64IMAC** (mixed 16b/32b dual-issue + RVC expander) + `X_AETHER` 1-cyc dispatch; LVT 4R2W LUTRAM register file & reset-free LUTRAM BPU |
-| **B** | **Aether-NIC** | SmartNIC / Net Stack | `rtl/smartnic/` | 512-bit cut-through 200G datapath; single-beat **IPv4 + IPv6** parser, RFC 1071 RX/TX checksums, 16-entry LUTRAM **RoCEv2 PSN / TCP SEQ** tracker, zero-host `Net2Sched` |
-| **C** | **Aether-Sched** | OS Task Scheduler | `rtl/scheduler/` | Hardware DAG engine with O(1) bitmask dependency wakeup, carry-chain `v & (~v+1)` free-slot isolation, split-metadata LUTRAM descriptor store, 6 parallel dispatch lanes |
-| **D** | **Aether-Hyp** | Fabric Hypervisor | `rtl/hypervisor/` | Unforgeable shell-stamped `pd_id`, 1-cycle capability/range/quota firewall, live DPR decoupler + in-flight drain + secret zeroization, IRQ flood limiter, Rust control plane |
-| **E** | **Aether-Store** | Computational Storage | `rtl/storage/` | Autonomous NVMe 2.0 SQ/CQ/PRP controller + wire-speed 512-bit inline SQL predicate filter + reset-free LUTRAM KV index + direct storage-to-network bypass |
-| **F** | **Aether-MMU** | MMU / IOMMU | `rtl/memory/` | 4-lane Sv39 L1 TLB (1-cycle hit, 4K/2M/1G), autonomous 3-level hardware PTW, zero-stale `IOTINVAL_PD`, WDRR QoS memory arbiter |
-| **SoC** | **Aether-SoC** | Integrated Computer | `rtl/soc/` + `boards/v80/` | Unified autonomous SoC + AI/Crypto/Financial accelerators + verified AMBA AXI4 HBM, async dual-clock 200G DCMAC CDC, and PCIe Gen5 NVMe P2P bridges |
+It includes two 16-bit RV64C (`Zca`) decoders (`aether_rvc_decoder.sv`) so it can dual-issue mixed 16-bit and 32-bit instructions in the same cycle and handle 32-bit instructions that cross an 8-byte fetch boundary. It also adds custom `X_AETHER` instructions (`aether.submit`, `aether.poll`, `aether.wait`, `aether.cap`) so software running on the core can launch and synchronize hardware accelerator DAGs in a single cycle without touching MMIO registers.
 
-**Clocking & Interconnect**: `clk_core` (400 MHz target) keeps CPU, Scheduler, Hypervisor, MMU, and Accelerators synchronous for single-digit-cycle launch-and-return; `clk_net` (390.625 MHz for 200G @ 512b) crosses via Gray-code `aether_cdc_fifo`; split topology uses a lightweight control crossbar plus direct 512-bit point-to-point streaming links separated by zero-bubble `aether_skid_buf` timing cuts.
+### Aether-NIC (`rtl/smartnic/`)
 
----
+Aether-NIC is a 512-bit cut-through streaming datapath sized for 200G at 390.625 MHz (one 64-byte minimum Ethernet frame per clock cycle).
 
-## 2. Benchmarks, 10,000-Cycle Stress & Competitor Comparisons
+Instead of buffering an entire packet before inspecting headers, `aether_pkt_parser.sv` extracts Ethernet, optional 802.1Q VLAN, IPv4, IPv6 (`0x86DD`), UDP, TCP, and RoCEv2 fields in a single registered beat. It checks IPv4 header checksums on ingress (RFC 1071), computes valid IPv4 header checksums in hardware on autonomous TX replies, and tracks 16 active RoCEv2 PSN or TCP SEQ flows in 1 cycle (`aether_transport_track.sv`) to flag out-of-order or duplicate packets.
 
-### End-to-End Autonomous Pipelines & 10,000-Cycle Stress (L3, `aether_soc_top`)
-Under **10,000 consecutive cycles** of simultaneous AI RPC + Financial Tick-to-Trade + malformed Ethernet frames + **20% randomized TX backpressure** + **25% HBM backpressure** + continuous adversarial Tenant 1 spoofing attacks + concurrent RV64 `X_AETHER` Crypto task loops:
-- **Zero failures**: `0` deadlocks, `0` packet loss (`409/409` verified + `86` malformed dropped), `0` security leaks (`425/425` spoofing attacks blocked), `1,089` concurrent CPU `X_AETHER` loops (`1,499` tasks dispatched).
+A programmable match-action table (`aether_flow_classifier.sv`) steers recognized RPC, financial tick, and SQL query packets straight into the hardware scheduler (`aether_net2sched.sv`) in 3 cycles.
 
-| Workload / Baseline | Evidence | Unloaded | Sustained p50 | Sustained p99 | p99.9 | External Host CPU Insns |
-|---|---|---:|---:|---:|---:|---:|
-| **Financial Tick-to-Trade** (`Eth → NIC → Sched → OrderBook → TX`) | L3 (@400 MHz sim) | 5 cyc (12.5 ns) | **6.0 cyc (15.0 ns)** | **8.0 cyc (20.0 ns)** | 8.85 cyc (22.1 ns) | **0** |
-| **Autonomous AI Vector MAC RPC** (`Eth → NIC → Sched → VecMAC → TX`) | L3 (@400 MHz sim) | 8 cyc (20.0 ns) | **9.0 cyc (22.5 ns)** | **11.0 cyc (27.5 ns)** | 11.75 cyc (29.4 ns) | **0** |
-| **Comp. Storage SQL Server** (`Eth → NVMe → 512b SQL Filter → TX`) | L3 | 512 rows → 56 matches (**9.14×–17.96×** traffic cut) | — | — | — | **0** |
-| **Host C++23 Lock-Free SPSC Polling Dispatch** (same-die) | **L6** (Apple M5 Pro) | 41 ns min | **125.0 ns** | **250.0 ns** | 583.0 ns | 100% polling core |
-| **Host C++23 OS Condvar Wakeup Dispatch** (same-die) | **L6** (Apple M5 Pro) | 2.92 µs min | **3.96 µs** | **37.43 µs** | 1.23 ms | OS kernel + ctx switch |
+### Aether-Sched (`rtl/scheduler/`)
 
-### Subsystem Performance & Pinned Competitor Context
-- **CPU (`Aether-RV64`)**: **1.668 IPC** (+66.8% vs 1-wide scalar for +12.3% LUTs = **+48.5% IPC/LUT**); native `rustc` RV64IMAC CoreMark-style Rust kernel (CRC-16 + 4-state FSM + 4×4 Matrix MAC) achieves **-26.61% code-size reduction** (`1,308 → 960 B`) and **1.029 IPC** (`1,512` bit-exact commits). *(Comparative context: Two Sigma FROST `24581ed6` boots Debian 13 at 5.57 CoreMark/MHz with full RV64GCBV; BOOM `53cf7ac2` uses ~62k LUTs.)*
-- **SmartNIC (`Aether-NIC`)**: **200.0 Gbps** zero-bubble 64B burst (`128/128` cyc), **3-cycle (`7.68 ns`)** `Net2Sched`, wire-speed IPv4 + IPv6, RFC 1071 TX checksum, RoCEv2/TCP OOO tracking. **Apples-to-apples L4 `xcup`**: Aether parser + classifier (**1,359 LUTs**) vs Corundum `1ca0151b` `rx_hash` (1,768) + `rx_checksum` (411) = **2,179 LUTs**.
-- **Memory (`Aether-MMU`)**: **1-cycle** TLB hit across **4 parallel lanes** (`1.6 Gtrans/s` @ 400 MHz), 8-cyc 4K / 6-cyc 2M autonomous PTW, zero-stale `IOTINVAL_PD`. **Apples-to-apples L4 `xcup`**: Aether `aether_tlb` (**1,605 LUTs**, +`pd_id` +`IOTINVAL_PD`) vs `riscv-iommu-zero` `18ad30a7` `rv_iommu_iotlb_sv39x4` (**1,192 LUTs**).
-- **Power Model (L1/L4 Analytical — NOT L6 Wattmeter)**: `1.15 W` soft shell dynamic power @ 400 MHz + `47.00 W` fixed Alveo V80 hard IP/static budget (HBM2e + 200G DCMAC + CPM5 + VP1552 leakage) = **`48.15 W`** estimated board power (`240.8 nJ/RPC` vs `14,667 nJ/RPC` for a 220 W host+DPDK server).
+Aether-Sched is a hardware DAG runtime with 32 task slots and 6 parallel dispatch lanes (CPU, AI vector MAC, crypto, network, storage, and financial order book).
 
----
+Each task carries a 32-bit dependency bitmask. When any engine finishes task `k`, a single cycle of bitwise masking clears bit `k` across all waiting tasks at once. Ready tasks arbitrate by priority and earliest deadline, then dispatch to free engines in parallel.
 
-## 3. FPGA Resource Utilization (L4 `xcup`) & Real Post-P&R Timing (L5 `nextpnr-ecp5`)
+Two FPGA-specific changes made this small and fast. First, splitting the 22-bit scheduling metadata (engine, priority, deadline) away from the 256-bit task descriptor payload let the descriptor array live in reset-free LUTRAM (`114 RAM32M16`) instead of 6 parallel 32-to-1 LUT mux trees. That dropped scheduler area from 45,287 LUTs down to 11,238 LUTs (75.2% smaller). Second, replacing a linear `for`-loop free-slot priority encoder with two's-complement bit isolation (`free_vec & (~free_vec + 1)`) mapped free-slot selection onto hard carry chains and cut combinational depth in half.
 
-| Subsystem / Module | L4 Xilinx `xcup` LUT6 | L4 FFs | L4 LUTRAM / DSP | L5 40nm ECP5-85F Routed Fmax | Notes |
-|---|---:|---:|---:|---:|---|
-| **A: Aether-RV64** (`DUAL=1`, RV64IMAC) | **11,785** | **4,461** | 130 LUTRAM, 16 DSP | `aether_bpu`: **113.3 MHz** (72 FF) | **-57.9% FFs** via LUTRAM BPU |
-| **B: Aether-NIC** (IPv4/IPv6 + RoCEv2/TCP) | **3,086** | **3,500** | 4 LUTRAM | `pkt_parser`: **185.6 MHz** (3 lvls) | Dual-stack 512b cut-through |
-| **C: Aether-Sched** (32 tasks, 6 lanes) | **11,238** | **2,089** | 114 LUTRAM | `dep_matrix` (`N=16`): **77.7 MHz** | **-75.2% LUTs**, **+79.5% Fmax** |
-| **D: Aether-Hyp** (4 vFPGA slots, 16 tenants) | **1,672** | **2,119** | — | `pr_decoupler`: **215.8 MHz**; `firewall`: **89.8 MHz** | 0-cyc authorized overhead |
-| **E: Aether-Store** (NVMe + 512b SQL + KV) | **2,018** | **1,820** | 132 LUTRAM | `sql_filter`: **190.2 MHz** (3 lvls) | **-71.1% LUTs / -82.3% FFs** |
-| **F: Aether-MMU** (4-lane Sv39 + PTW + QoS) | **6,687** | **6,154** | — | `aether_tlb` (16-ent): **138.6 MHz** | 4K/2M/1G + `pd_id` CAM |
-| **3 Domain Accelerators** (AI / Crypto / Fin) | **725** | **955** | 4 DSP | `crypto`: **194.0 MHz**; `fin`: **139.9 MHz** | Attached to Sched lanes 1, 2, 5 |
-| **TOTAL AETHER SOFT SHELL** | **37,211** | **21,098** | **380 LUTRAM, 20 DSP** | **11/12 L5 P&R closures PASS** | **-52.7% LUTs / -51.1% FFs** vs M13 |
+### Aether-Hyp (`rtl/hypervisor/`)
 
-> **Usable Fabric Headroom Caveat**: `37,211 / 2,574,000` LUTs (`1.45%` of Alveo V80) does **not** mean `98.55%` is usable by tenants. Accounting for Versal static I/O shell glue (HBM2e NoC, DCMAC, CPM5 PCIe), DFX pblock boundaries, and ≤ 75–80% routable density limits, realistic net usable tenant headroom is **~70–80%**.
+Aether-Hyp lets multiple tenants share one physical FPGA without trusting tenant logic.
 
----
+Every vFPGA slot sits behind a static-shell decoupler (`aether_pr_decoupler.sv`) that stamps a hardware-owned protection domain ID (`pd_id`) onto every outgoing transaction. Even if a tenant tries to forge another tenant's `pd_id`, the static shell overwrites it before the request reaches the 1-cycle capability firewall (`aether_hyp_firewall.sv`), which checks active status, read/write/network/storage capability bits, address bounds, and resource quotas.
 
-## 4. Verification, Formal Proofs & Security Model
+When a slot is torn down or swapped to a new accelerator persona (`aether_vfpga_dpr_slot_shell.sv`), the decoupler clamps the slot boundary, waits for real in-flight operations to drain to zero, sends an `IOTINVAL_PD` flush to the MMU, zeroes the slot's local secret registers, and verifies a bitstream authentication tag before re-enabling the slot. A bad tag quarantines the slot in `SLOT_FAULT`. A Rust control plane (`software/runtime/rust/`) enforces non-overlapping tenant address windows and logs lifecycle changes.
 
-- **Static Lint (`make lint`)**: `slang 12.0` across all 45 SystemVerilog files (`rtl/`, `accelerators/`, `boards/v80/`) — **`0` errors, `0` warnings**.
-- **Formal Verification (`make formal` — 8/8 SymbiYosys + Z3 k-induction proofs PASS)**:
-  - `dep_matrix.sby` (no premature task execution while `dep_mask != 0`)
-  - `hyp_firewall.sby` (zero cross-tenant DMA/capability/quota bypass)
-  - `pr_decoupler.sby` (unforgeable `pd_id` stamping + strict boundary clamp whenever `state != SLOT_ACTIVE`)
-  - `tlb_inval.sby` (strict `pd_id` isolation + R/W soundness + zero stale translations after `IOTINVAL_PD`)
-  - `skid_buf.sby`, `sync_fifo.sby`, `qos_arbiter.sby`, `credit_link.sby` (flow-control, one-hot grant, credit conservation)
-- **Simulation & Differential Testing (`make test` 12/12 PASS, `make demos` PASS, `make sw` PASS)**:
-  - **CPU**: RV64IMA+Zicsr+ECALL/MRET compliance + **4,885-insn** random differential fuzzer (caught a real IEEE-1800 `ALU_SRA` signed-coercion bug!) + native `rustc` RV64IMAC compressed CoreMark-style benchmark (`0` mismatches).
-  - **V80 Protocol Bridges & Live DPR**: AMBA AXI4 HBM stability + `SLVERR` propagation, async dual-clock `390.625 ↔ 400.0 MHz` DCMAC CDC, 8×64b NVMe SQE + BAR0 Doorbell PCIe P2P, and live DPR persona swap with real in-flight draining, `IOTINVAL_PD`, secret zeroization to `0x0`, and forged-bitstream quarantine.
-  - **Full-SoC 10k-Cycle Stress**: Caught and fixed 3 real integration bugs (autonomous slot reaper, cross-producer RPC reply leak, unbuffered RPC TX drop under backpressure).
-- **Security Threat Model & Non-Claims**: Hardware isolation is formally proven against logical/DMA bypasses and stale state across reconfiguration, **not** against physical side channels (power/EM/thermal/ring-oscillator crosstalk) or untrusted raw bitstreams without vendor DRC/signing (e.g., Versal PLM AES-GCM/RSA-4096).
+### Aether-Store (`rtl/storage/`)
 
----
+Aether-Store builds 64-byte NVMe 2.0 submission queue entries and tracks completions in hardware (`aether_nvme_ctrl.sv`), separating the 1-cycle controller overhead from physical NAND flash read latency.
 
-## 5. Key Engineering Experiments (Closed-Loop Optimization Log)
+As raw 512-bit blocks stream back from an SSD, `aether_sql_filter.sv` evaluates 8 parallel 64-bit SQL predicates per cycle at 25.6 GB/s (400 MHz), dropping non-matching rows before they ever hit DRAM or the network. A companion 64-entry key-value hash engine (`aether_kv_engine.sv`) stores keys and values in reset-free LUTRAM (`132 RAM64X1S`) partitioned by `pd_id`.
 
-| Exp | Bottleneck / Hypothesis | Fix / Exploration | Verified Result |
-|---|---|---|---|
-| **EXP-002** | 1-wide scalar vs 2-wide dual-issue CPU DSE | Added LVT 4R2W LUTRAM RF + dual ALU | **+66.8% IPC** (`1.00 → 1.67`) for +12.3% LUTs (**+48.5% IPC/LUT**) |
-| **EXP-005** | $O(\log_2 N)$ priority trees in OCaml/Hardcaml | Recursive functional tree generator (`N=8,16,32`) | **13 / 32 / 67 LUTs**, comb. depth **2 / 4 / 5** on `xcup` |
-| **EXP-006/007** | Scheduler (`45k LUT`) & Storage KV (`10k FF`) blowup | Split 22b metadata + reset-free LUTRAM arrays | Scheduler **-75.2% LUTs** (`11.2k`), Storage **-71.1% LUTs / -82.3% FFs** |
-| **EXP-008** | Hidden integration hazards under backpressure | 10,000-cycle concurrent stress test on `aether_soc_top` | Caught & fixed slot reaper, reply leak, and RPC TX FIFO -> **0 drops/deadlocks** |
-| **EXP-009** | Real L5 `nextpnr-ecp5` bottlenecks in `dep_matrix` & `bpu` | Carry-chain `v & (~v+1)` + reset-free BPU LUTRAM | `dep_matrix` **+79.5% Fmax** (`43.3 → 77.7 MHz`), `bpu` **+47.3% Fmax / -98.8% FFs** |
-| **EXP-010** | Native RV64C (`Zca`) code-density & dual-issue cost | Dual `aether_rvc_decoder` + straddle fetch | **-26.61% Rust binary size** (`1,308 → 960 B`) for only +981 LUTs |
+### Aether-MMU (`rtl/memory/`)
 
----
+Aether-MMU gives CPU cores, accelerators, networking, and storage a shared Sv39 virtual address space.
 
-## 6. Honest Scope & Remaining Hardware-Only Limitations
+Four parallel 16-entry L1 TLB lanes (`aether_tlb.sv`) translate 4 KiB, 2 MiB, and 1 GiB pages in 1 cycle with `pd_id` tagging and 1-cycle domain invalidation (`IOTINVAL_PD` / `SFENCE.VMA`). On a miss, an autonomous 3-level hardware page table walker (`aether_ptw.sv`) fetches PTEs directly from memory without interrupting a host CPU. Downstream requests arbitrate into HBM or DDR through a weighted deficit round-robin QoS arbiter (`aether_mem_qos.sv`).
 
-Everything achievable with open-source EDA, formal verification, differential simulation, and real ECP5 Post-P&R is complete (`M01`–`M23`). Remaining boundaries (detailed in [LIMITATIONS.md](LIMITATIONS.md)):
-1. **Physical Alveo V80 + AMD Vivado (Evidence Level 6)**: Full Versal VP1552 place-and-route, SLR/DFX `.pdi` bitstreams, live 200G QSFP56 optics, real HBM2e/NVMe SSD throughput, and board wattmeter power require proprietary Vivado and physical Alveo V80 hardware (`boards/v80/build_v80.tcl`).
-2. **CPU Linux Kernel Scope**: `Aether-RV64` runs bare-metal and native `rustc` RV64IMAC binaries bit-exact; `F`/`D` floating-point and SMP Linux 6.x boot with coherent caches + OpenSBI/PLIC/CLINT remain staged extensions.
-3. **Stateful L4/L7 Offload**: `Aether-NIC` covers wire-speed IPv4/IPv6, RFC 1071 checksums, programmable ACL/steering, QoS, and RoCEv2/TCP sequence tracking, not full stateful TCP reassembly (TOE) or TLS/QUIC.
+### Unified SoC and Alveo V80 bridges (`rtl/soc/`, `boards/v80/`)
 
----
+`aether_soc_top.sv` connects all six subsystems to three built-in accelerators (an AI vector MAC unit, a crypto ARX hash unit, and a 16-symbol financial limit order book). Vendor-specific interfaces are isolated in `boards/v80/`, which provides a 5-channel AMBA AXI4 HBM master bridge (`v80_hbm_axi4_bridge.sv`), a dual-clock 390.625 MHz to 400 MHz Gray-code DCMAC Ethernet adapter (`v80_dcmac_adapter.sv`), and an 8-beat NVMe SQE plus BAR0 doorbell PCIe peer-to-peer bridge (`v80_pcie_nvme_p2p_bridge.sv`).
 
-## 7. Quick Start & Reproducibility
+## What the measurements actually show
 
-**Stack**: SystemVerilog-2023 (`slang 12.0`), OCaml / Hardcaml `v0.17.0`, Python / `cocotb 2.1` + Verilator `5.053`, SymbiYosys + Z3 `4.15.5`, Yosys `0.69` (`xcup` + `ecp5`) + `nextpnr-ecp5`, C++23 (`clang++`), Rust `1.100` (`riscv64imac-unknown-none-elf`), RISC-V Assembly.
+Because this project was built and verified on a workstation (Apple M5 Pro) without a proprietary AMD Vivado license or a physical Alveo V80 card, every number is tagged with its evidence level so simulation numbers are never confused with physical silicon:
+
+- Level 1 (L1) is an analytical C++23 or Python model.
+- Level 3 (L3) is cycle-accurate Verilator 5.053 + `cocotb` 2.1 RTL simulation. Nanosecond figures convert exact RTL cycle counts at an assumed 400 MHz Versal clock.
+- Level 4 (L4) is post-synthesis resource utilization from Yosys 0.69 (`read_slang` + `synth_xilinx -family xcup`).
+- Level 5 (L5) is real place, route, and static timing analysis via `nextpnr-ecp5` on a 40nm Lattice ECP5-85F (`--out-of-context`).
+- Level 6 (L6) is physical hardware measurement. Locally, this covers our C++23 host CPU dispatch baselines; physical Alveo V80 board measurements have not been run.
+
+### End-to-end latency and 10,000-cycle stress results
+
+To test the integrated SoC under load, `test_soc_stress_deadlock.py` drives `aether_soc_top` for 10,000 consecutive cycles with mixed AI RPC packets, financial ticks, malformed Ethernet frames, 20% randomized Ethernet TX backpressure, 25% HBM backpressure, continuous Tenant 1 address-spoofing attacks, and a concurrent RV64 `X_AETHER` crypto loop.
+
+All 409 valid network packets returned exact results with zero packet loss and zero deadlocks, 86 malformed packets were dropped cleanly, all 425 adversarial cross-tenant spoofing attempts were blocked, and the RV64 core completed 1,089 autonomous `X_AETHER` task loops (1,499 total tasks dispatched).
+
+Running this stress test caught three real integration bugs that short demo tests missed. The scheduler originally left `reap_valid_i` tied low (which would exhaust all 32 slots after 32 tasks), slot reuse did not clear `rpc_want_reply_q` (leaking CPU crypto results onto Ethernet TX), and RPC TX replies were unbuffered (dropping replies under TX backpressure). Adding an autonomous hardware slot reaper, clearing reply flags on completion and reuse, and adding a 16-entry RPC TX FIFO fixed all three.
+
+| Workload or baseline | Evidence | Unloaded | Sustained p50 | Sustained p99 | p99.9 | Host CPU instructions |
+| --- | --- | --- | --- | --- | --- | --- |
+| Financial tick-to-trade (`Eth -> NIC -> Sched -> OrderBook -> TX`) | L3 (400 MHz sim) | 5 cyc (12.5 ns) | 6.0 cyc (15.0 ns) | 8.0 cyc (20.0 ns) | 8.85 cyc (22.1 ns) | 0 |
+| Autonomous AI vector MAC RPC (`Eth -> NIC -> Sched -> VecMAC -> TX`) | L3 (400 MHz sim) | 8 cyc (20.0 ns) | 9.0 cyc (22.5 ns) | 11.0 cyc (27.5 ns) | 11.75 cyc (29.4 ns) | 0 |
+| Computational storage SQL server (`Eth -> NVMe -> SQL filter -> TX`) | L3 | 512 rows -> 56 matches (9.14x to 17.96x traffic cut) | - | - | - | 0 |
+| Host C++23 lock-free SPSC polling dispatch (same die) | L6 (Apple M5 Pro) | 41 ns min | 125.0 ns | 250.0 ns | 583.0 ns | 100% polling core |
+| Host C++23 OS condvar wakeup dispatch (same die) | L6 (Apple M5 Pro) | 2.92 us min | 3.96 us | 37.43 us | 1.23 ms | OS kernel + context switch |
+
+Even before adding 1 to 2 microseconds of PCIe Gen5 round-trip latency, an on-die lock-free C++23 polling queue on an Apple M5 Pro takes 125 ns at p50 and 250 ns at p99, while an OS condvar wakeup takes 3.96 us at p50 and 1.23 ms at p99.9. Moving dispatch onto the FPGA eliminates both the bus crossing and software tail jitter.
+
+### CPU, SmartNIC, and MMU benchmarks against pinned baselines
+
+For the CPU, moving `Aether-RV64` from 1-wide scalar to 2-wide dual-issue raised throughput on an unrolled checksum kernel from 1.000 IPC to 1.668 IPC (+66.8%) while adding only 12.3% more LUTs, a 48.5% gain in IPC per LUT. Compiling a bare-metal Rust CoreMark-style kernel (bit-level CRC-16, 4-state FSM, and 4x4 matrix multiply-accumulate, not official EEMBC certified CoreMark) with native `rustc --target riscv64imac-unknown-none-elf -C opt-level=2` shrank `.text.entry` from 1,308 bytes to 960 bytes (26.61% smaller via 174 compressed 16-bit instructions and 153 32-bit instructions) and executed 1,512 commits in 1,470 cycles (1.029 IPC, 325 mixed-width dual-issue cycles, 0 mismatches).
+
+For comparison, Two Sigma FROST (`24581ed6`) is a full RV64GCBV 2-wide out-of-order core booting Debian 13 at 5.57 CoreMark/MHz, and Berkeley BOOM (`53cf7ac2`) consumes roughly 62,000 LUTs. Aether-RV64 trades floating-point and full Linux boot parity for a much smaller 11,785-LUT footprint and 1-cycle hardware task dispatch.
+
+On identical Yosys `xcup` synthesis (L4), Aether's 512-bit packet parser (509 LUTs) and flow classifier (850 LUTs) total 1,359 LUTs, compared to 2,179 LUTs for Corundum's (`1ca0151b`) standalone `rx_hash.v` (1,768 LUTs) and `rx_checksum.v` (411 LUTs). In the memory subsystem, one 16-entry lane of `aether_tlb.sv` uses 1,605 LUTs and 1,316 FFs (including `pd_id` tagging and 1-cycle `IOTINVAL_PD`), compared to 1,192 LUTs and 807 FFs for `riscv-iommu-zero`'s (`18ad30a7`) `rv_iommu_iotlb_sv39x4.sv`.
+
+### FPGA resource usage and real Post-P&R timing
+
+Every subsystem was synthesized to Xilinx UltraScale+ (`xcup`, L4), and 11 representative modules spanning all six subsystems plus the accelerators were placed, routed, and statically timed on a 40nm Lattice ECP5-85F (`nextpnr-ecp5 --out-of-context`, L5).
+
+| Subsystem or module | L4 `xcup` LUT6 | L4 FFs | L4 LUTRAM / DSP | L5 40nm ECP5 routed Fmax |
+| --- | --- | --- | --- | --- |
+| Aether-RV64 (`DUAL=1`, RV64IMAC) | 11,785 | 4,461 | 130 LUTRAM, 16 DSP | `aether_bpu`: 113.3 MHz (72 FF) |
+| Aether-NIC (IPv4/IPv6 + RoCEv2/TCP) | 3,086 | 3,500 | 4 LUTRAM | `aether_pkt_parser`: 185.6 MHz (3 lvls) |
+| Aether-Sched (32 tasks, 6 lanes) | 11,238 | 2,089 | 114 LUTRAM | `aether_dep_matrix` (`N=16`): 77.7 MHz |
+| Aether-Hyp (4 vFPGA slots, 16 tenants) | 1,672 | 2,119 | - | `aether_pr_decoupler`: 215.8 MHz; `firewall`: 89.8 MHz |
+| Aether-Store (NVMe + 512b SQL + KV) | 2,018 | 1,820 | 132 LUTRAM | `aether_sql_filter`: 190.2 MHz (3 lvls) |
+| Aether-MMU (4-lane Sv39 + PTW + QoS) | 6,687 | 6,154 | - | `aether_tlb` (16-ent): 138.6 MHz |
+| Three built-in accelerators | 725 | 955 | 4 DSP | `crypto`: 194.0 MHz; `fin`: 139.9 MHz |
+| Total AETHER soft platform shell | 37,211 | 21,098 | 380 LUTRAM, 20 DSP | 11/12 L5 P&R runs closed cleanly |
+
+The early M13 build used 78,696 LUTs and 43,142 FFs. Applying reset-free distributed RAM inference across the register file, BPU, scheduler descriptor store, and storage KV table cut total shell area by 52.7% in LUTs and 51.1% in flip-flops. Closed-loop `nextpnr-ecp5` static timing analysis also pushed `aether_dep_matrix` from 43.3 MHz (26 LUT4 levels) to 77.7 MHz (12 levels, +79.5%) and pushed `aether_bpu` from 76.9 MHz and 6,216 FFs to 113.3 MHz and 72 FFs (+47.3% Fmax, 98.8% fewer FFs).
+
+**The catch on fabric headroom is that 1.45% soft-shell LUT usage (37,211 of an Alveo V80's 2,574,000 LUTs) does not mean 98.55% of the chip is available to tenants.** On a real Versal board, static hard-IP shell logic (HBM2e NoC, DCMAC glue, CPM5 PCIe), Dynamic Function eXchange (DFX) pblock alignment, and practical 75 to 80% routable density ceilings leave roughly 70 to 80% usable tenant fabric.
+
+Our analytical power model (`aether_power_model.py`, L1/L4, not a board wattmeter) estimates 1.15 W of soft-shell dynamic power at 400 MHz and 48.15 W for a full Alveo V80 board once fixed HBM2e, 200G transceiver, PCIe, and Versal static leakage (47.0 W) are included.
+
+## Verification, formal proofs, and security boundaries
+
+All 45 SystemVerilog files across `rtl/`, `accelerators/`, and `boards/v80/` elaborate with zero errors and zero warnings under `slang 12.0`.
+
+Eight SymbiYosys + Z3 k-induction formal proofs pass (`make formal`):
+
+- `dep_matrix.sby` proves no task enters `READY` or `RUNNING` while any dependency bit remains set.
+- `hyp_firewall.sby` proves inactive, out-of-bounds, unauthorized, or zero-quota requests never cross downstream.
+- `pr_decoupler.sby` proves hardware `pd_id` stamping cannot be spoofed and no valid signal escapes whenever `state != SLOT_ACTIVE`.
+- `tlb_inval.sby` proves strict `pd_id` isolation, permission soundness, and zero stale hits after `IOTINVAL_PD`.
+- `skid_buf.sby`, `sync_fifo.sby`, `qos_arbiter.sby`, and `credit_link.sby` prove flow-control invariants, one-hot grants, and credit conservation.
+
+Twelve Verilator + `cocotb` suites pass (`make test`), along with all flagship end-to-end demonstrations (`make demos`) and the C++23 SDK and Rust hypervisor control plane tests (`make sw`). CPU differential verification against our golden simulator (`rv64_golden.py`) covers RV64IMA+Zicsr+M-mode traps, a 4,885-instruction randomized fuzzer (which caught a real IEEE-1800 signed/unsigned ternary shift bug in `aether_alu.sv`), and real compiled Rust binaries in both uncompressed RV64IMA and compressed RV64IMAC.
+
+**Formal proofs only cover logical isolation, not physical FPGA side channels.** They guarantee protection against DMA bypasses, spoofed tenant IDs, and stale state across reconfiguration. They do not protect against power, thermal, voltage-droop, or ring-oscillator crosstalk from arbitrary untrusted bitstreams, or against shared-bandwidth timing channels in HBM and network queues. Defending against untrusted raw RTL on a cloud FPGA still requires static bitstream DRC checkers and vendor bitstream signing (such as Versal PLM AES-GCM/RSA-4096).
+
+## Remaining limitations
+
+Everything achievable with open-source RTL simulation, formal verification, synthesis, and ECP5 place-and-route is complete and passing. Three real boundaries remain:
+
+1. Physical AMD Alveo V80 and Vivado validation (Evidence Level 6) has not been executed. Full Versal VP1552 place-and-route, SLR crossing closure, real DFX `.pdi` partial bitstreams, live 200G QSFP56 optics, physical HBM2e and NVMe SSD transfers, and physical wattmeter power all require a Vivado license and an Alveo V80 board (`boards/v80/build_v80.tcl`). Full `aether_cpu_top` also hit the 150-second single-core timeout in `nextpnr-ecp5` on the 40nm ECP5 target.
+2. `Aether-RV64` executes bare-metal and compiled Rust RV64IMAC code bit-exact, but does not yet include `F`/`D` floating-point, coherent L1 caches, or OpenSBI/PLIC/CLINT peripherals needed to boot a full SMP Linux 6.x kernel.
+3. `Aether-NIC` handles wire-speed IPv4, IPv6, RFC 1071 checksums, flow steering, QoS, and 16-flow RoCEv2/TCP sequence tracking, not a full stateful TCP offload engine (TOE) or TLS/QUIC encryption.
+
+## Reproducing everything locally
+
+The repository runs on macOS or Linux using open-source EDA tools (`slang 12.0`, `verilator 5.053`, `cocotb 2.1`, `yosys 0.69`, `nextpnr-ecp5`, `sby` + `z3 4.15.5`, OCaml/Hardcaml `v0.17.0`, `clang++` C++23, and `rustc` with target `riscv64imac-unknown-none-elf`).
 
 ```bash
 make models                                      # C++23 analytical ceilings (L1)
-python3 benchmarks/models/aether_power_model.py  # Analytical XPE-class power model (L1/L4)
+python3 benchmarks/models/aether_power_model.py  # Analytical power model (L1/L4)
 make lint                                        # Slang SV-2023 static lint across all 45 SV files
-make formal                                      # 8/8 SymbiYosys + Z3 k-induction formal proofs
-make test                                        # 12/12 Verilator + cocotb suites (unit, RV64 fuzz/RVC, V80/DPR, 10k stress)
-make demos                                       # Flagship End-to-End Demonstrations A–G on aether_soc_top
-make sw                                          # C++23 runtime SDK & Rust hypervisor control plane tests
-make synth                                       # Yosys Xilinx UltraScale+ (xcup) post-synthesis (L4)
-python3 synthesis/scripts/synth_competitors.py   # Apples-to-apples Corundum & riscv-iommu-zero xcup synth (L4)
-python3 synthesis/scripts/pnr_ecp5.py            # Real nextpnr-ecp5 Post-Place-and-Route STA (L5)
+make formal                                      # 8/8 SymbiYosys + Z3 k-induction proofs
+make test                                        # 12/12 Verilator + cocotb suites
+make demos                                       # Flagship end-to-end demonstrations A-G
+make sw                                          # C++23 SDK and Rust hypervisor control plane tests
+make synth                                       # Yosys Xilinx UltraScale+ synthesis (L4)
+python3 synthesis/scripts/synth_competitors.py   # Corundum and riscv-iommu-zero xcup synth (L4)
+python3 synthesis/scripts/pnr_ecp5.py            # Real nextpnr-ecp5 Post-P&R STA (L5)
 ```
 
----
+## Appendix
 
-## Appendix: Complete Reference Documentation & Curriculum
+Every summary above is backed by detailed specifications, logs, and raw JSON outputs in `results/`:
 
-Every section above is backed by a dedicated, version-controlled technical report and machine-readable JSON artifacts in `results/`:
-
-| Document | Contents |
-|---|---|
-| [GUIDE.md](GUIDE.md) | Step-by-step rebuild-from-commits teaching guide mapped 1-to-1 to milestones `M01`–`M23` |
-| [SPEC.md](SPEC.md) | Formal platform & subsystem architectural specifications and interface contracts |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Unified SoC architecture, datapaths, clocking, and standardized accelerator contract |
-| [PERFORMANCE_MODELS.md](PERFORMANCE_MODELS.md) | Analytical ceilings, Roofline models, queuing latency, and V80 resource budgets (L1) |
-| [BENCHMARKS.md](BENCHMARKS.md) | Full evidence-classified scorecard (L1–L6), 10k-cycle tail-latency histograms, power model, and competitors |
-| [VERIFICATION.md](VERIFICATION.md) | Lint, 8/8 formal proofs, RV64IMAC compliance/fuzz/Rust ELF, V80 bridges/DPR, and 10k stress report |
-| [SECURITY.md](SECURITY.md) | Multi-tenant threat model, formally proved isolation properties, and physical side-channel boundaries |
-| [RESOURCE_UTILIZATION.md](RESOURCE_UTILIZATION.md) | Full Xilinx `xcup` (L4), apples-to-apples competitor synthesis, and `nextpnr-ecp5` Post-P&R (L5) tables |
-| [PHYSICAL_DESIGN.md](PHYSICAL_DESIGN.md) | Alveo V80 SLR floorplanning, usable tenant headroom caveat, V80 protocol bridges, and Vivado Tcl flow |
-| [EXPERIMENTS.md](EXPERIMENTS.md) | Structured engineering experiment log (`EXP-001`–`EXP-010`: hypotheses, measurements, decisions) |
-| [REFERENCES.md](REFERENCES.md) | 19 exact pinned open-source competitor git SHAs (`baselines/manifest.json`) and literature context |
-| [LIMITATIONS.md](LIMITATIONS.md) | Honest accounting of simulation vs physical V80 hardware gaps and scope boundaries |
-| [REPRODUCIBILITY.md](REPRODUCIBILITY.md) | Exact tool versions, seeds, and commands to regenerate every result artifact |
-| [ROADMAP.md](ROADMAP.md) & [STATUS.md](STATUS.md) | Milestone status across `M01`–`M23` and next physical Alveo V80 bring-up milestone |
+- [GUIDE.md](GUIDE.md) maps milestones `M01` through `M23` commit by commit so you can rebuild the platform from scratch.
+- [SPEC.md](SPEC.md) defines the formal subsystem specifications and interface contracts.
+- [ARCHITECTURE.md](ARCHITECTURE.md) covers SoC datapaths, clocking, and the standardized accelerator contract.
+- [PERFORMANCE_MODELS.md](PERFORMANCE_MODELS.md) derives the analytical ceilings, Roofline bounds, and queueing equations.
+- [BENCHMARKS.md](BENCHMARKS.md) holds the full evidence-classified scorecard, 10k-cycle tail-latency histograms, power breakdown, and competitor baselines.
+- [VERIFICATION.md](VERIFICATION.md) documents the lint, formal proofs, differential fuzzing, DPR tests, and 10k-cycle stress suite.
+- [SECURITY.md](SECURITY.md) details the multi-tenant threat model, formally proved properties, and physical side-channel boundaries.
+- [RESOURCE_UTILIZATION.md](RESOURCE_UTILIZATION.md) lists full `xcup` cell counts, competitor synthesis numbers, and `nextpnr-ecp5` routed Fmax tables.
+- [PHYSICAL_DESIGN.md](PHYSICAL_DESIGN.md) explains Alveo V80 SLR floorplanning, usable headroom limits, protocol bridges, and the Vivado Tcl flow.
+- [EXPERIMENTS.md](EXPERIMENTS.md) records the engineering experiment log (`EXP-001` through `EXP-010`), including hypotheses, measurements, and retain/reject decisions.
+- [REFERENCES.md](REFERENCES.md) pins all 19 open-source competitor repositories to exact git SHAs (`baselines/manifest.json`).
+- [LIMITATIONS.md](LIMITATIONS.md) gives a complete accounting of simulation vs physical hardware gaps.
+- [REPRODUCIBILITY.md](REPRODUCIBILITY.md) records exact toolchain versions, seeds, and reproduction steps.
+- [ROADMAP.md](ROADMAP.md) and [STATUS.md](STATUS.md) track completed milestones and the remaining Alveo V80 bring-up work.
